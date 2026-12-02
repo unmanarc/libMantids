@@ -24,8 +24,14 @@ bool Socket_UNIX::listenOn(const uint16_t &, const char *path, const int32_t &re
 
    // use the addr as path.
    sockaddr_un server_address;
+   ZeroBStruct(server_address);
    int         server_len;
 
+   if (!path || strlen(path) >= sizeof(server_address.sun_path))
+   {
+       lastError = "Invalid UNIX socket path";
+       return false;
+   }
    unlink(path);
 
    sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -71,6 +77,7 @@ bool Socket_UNIX::connectFrom(const char *, const char * path, const uint16_t &,
 
     int         len;
     sockaddr_un address;
+    ZeroBStruct(address);
 
     sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (!isActive())
@@ -79,6 +86,12 @@ bool Socket_UNIX::connectFrom(const char *, const char * path, const uint16_t &,
         return false;
     }
 
+    if (!path || strlen(path) >= sizeof(address.sun_path))
+    {
+        lastError = "Invalid UNIX socket path";
+        closeSocket();
+        return false;
+    }
     address.sun_family = AF_UNIX;
     strncpy(address.sun_path, path,sizeof(address.sun_path));
     len = sizeof(address);
@@ -95,6 +108,7 @@ bool Socket_UNIX::connectFrom(const char *, const char * path, const uint16_t &,
         if (getSocketOption(SOL_SOCKET, SO_ERROR, (void*)(&valopt), &lon) < 0)
         {
             lastError = "Error in getsockopt(SOL_SOCKET)";
+            closeSocket();
             return false;
         }
 
@@ -105,10 +119,12 @@ bool Socket_UNIX::connectFrom(const char *, const char * path, const uint16_t &,
             char cError[1024]="Unknown Error";
 
             lastError = std::string("Connection to AF_UNIX Socket failed with error #") + std::to_string(valopt) + ": " + strerror_r(valopt,cError,sizeof(cError));
+            closeSocket();
             return false;
         }
 
         lastError = "Connect(AF_UNIX) failed";
+        closeSocket();
         return false;
     }
 

@@ -25,6 +25,7 @@ SAThread::SAThread()
     objOnInitFail = nullptr;
     parent = nullptr;
     clientSocket = nullptr;
+    isSecure = false;
 }
 
 SAThread::~SAThread()

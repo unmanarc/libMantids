@@ -56,6 +56,7 @@ void Socket::initVars()
     useWrite = false;
     lastError = "";
     sockfd = -1;
+    remotePort = 0;
 
     shutdown_proto_rd = false;
     shutdown_proto_wr = false;
@@ -77,11 +78,16 @@ bool Socket::bindTo(const char *bindAddress, const uint16_t & port)
         saBindServer.sin_port   = htons(port);
 
         // Accept * or :: as a generic listen address
-        if (    (bindAddress[0] == '*' && bindAddress[1] == 0) ||
-                (bindAddress[0] == ':' && bindAddress[1] == ':' && bindAddress[2] == 0) )
+        if (strcmp(bindAddress, "*") == 0 || strcmp(bindAddress, "::") == 0)
+        {
             inet_pton(AF_INET, "0.0.0.0", &saBindServer.sin_addr);
-        else
-            inet_pton(AF_INET, bindAddress, &saBindServer.sin_addr);
+        }
+        else if (inet_pton(AF_INET, bindAddress, &saBindServer.sin_addr) != 1)
+        {
+            lastError = "Invalid IPv4 bind address";
+            closeSocket();
+            return false;
+        }
 
         if (::bind(sockfd,(struct sockaddr *)&saBindServer,sizeof(saBindServer)) < 0)
         {
@@ -99,9 +105,15 @@ bool Socket::bindTo(const char *bindAddress, const uint16_t & port)
         saBindServer.sin6_port   = htons(port);
 
         if (bindAddress[0] == '*' && bindAddress[1] == 0)
+        {
             inet_pton(AF_INET6, "::", &saBindServer.sin6_addr);
-        else
-            inet_pton(AF_INET6, bindAddress, &saBindServer.sin6_addr);
+        }
+        else if (inet_pton(AF_INET6, bindAddress, &saBindServer.sin6_addr) != 1)
+        {
+            lastError = "Invalid IPv6 bind address";
+            closeSocket();
+            return false;
+        }
 
         if (::bind(sockfd,(struct sockaddr *)&saBindServer,sizeof(saBindServer)) < 0)
         {
@@ -127,7 +139,8 @@ bool Socket::getAddrInfo(const char *remoteHost, const uint16_t &_remotePort, in
     hints.ai_flags    = AI_NUMERICSERV;
 #endif
     hints.ai_socktype = ai_socktype;
-    hints.ai_family   = AF_UNSPEC;
+    // IPv6 mode also permits IPv4, while IPv4 mode must skip IPv6 candidates.
+    hints.ai_family   = useIPv6 ? AF_UNSPEC : AF_INET;
 
     if (useIPv6)
     {
@@ -297,20 +310,21 @@ bool Socket::listenOn(const uint16_t &, const char *, const int32_t &, const int
 
 int Socket::closeSocket()
 {
-    if (!isActive())
+    std::lock_guard<std::mutex> lock(mutexClose);
+    // Claim ownership once, even when multiple threads close the socket.
+    int socktmp = sockfd.exchange(-1);
+    if (socktmp == -1)
+    {
         return 0;
-
-    mutexClose.lock();
-    // Prevent socket utilization / race condition.
-    auto socktmp = (int)sockfd;
-    sockfd = -1;
+    }
+    shutdown_proto_rd = false;
+    shutdown_proto_wr = false;
+    listenMode = false;
 #ifdef _WIN32
     int i = closesocket(socktmp);
 #else
     int i = close(socktmp);
 #endif
-    mutexClose.unlock();
-
     return i;
 }
 
@@ -553,14 +567,15 @@ void Socket::setSocketFD(int _sockfd)
     {
         throw std::runtime_error("Assiging a file descriptor to an initialized Socket.");
     }
+    shutdown_proto_rd = false;
+    shutdown_proto_wr = false;
+    listenMode = false;
     sockfd = _sockfd;
 }
 
 int Socket::adquireSocketFD()
 {
-    int sockret = sockfd;
-    sockfd = -1;
-    return sockret;
+    return sockfd.exchange(-1);
 }
 
 void Socket::getRemotePair(char * address) const

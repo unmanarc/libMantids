@@ -47,6 +47,11 @@ bool Socket_UDP::listenOn(const uint16_t &port, const char *listenOnAddr, const 
         return false;
     }
 
+    if (recvbuffer)
+    {
+        setRecvBuffer(recvbuffer);
+    }
+
     // Set to reuse address (if released and wait)..
     if (setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR, (char *) &on, sizeof(on)) < 0)
     {
@@ -60,7 +65,8 @@ bool Socket_UDP::listenOn(const uint16_t &port, const char *listenOnAddr, const 
         return false;
     }
 
-    listenMode = true;
+    // Datagram listeners read directly; their timeouts must reach recvfrom().
+    listenMode = false;
 
     // Done!
     return true;

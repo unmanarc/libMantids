@@ -86,12 +86,19 @@ public:
 
             void operator=(PSKServerWallet & x)
             {
-                std::unique_lock<std::mutex> lock1(mt);
-                std::unique_lock<std::mutex> lock2(x.mt);
+                if (this == &x)
+                {
+                    return;
+                }
+                // Lock both wallets together to avoid inverse-copy deadlocks.
+                std::unique_lock<std::mutex> lock1(mt, std::defer_lock);
+                std::unique_lock<std::mutex> lock2(x.mt, std::defer_lock);
+                std::lock(lock1, lock2);
 
                 usingPSK = x.usingPSK;
                 pskById = x.pskById;
                 cbpsk = x.cbpsk;
+                data = x.data;
             }
 
             bool getPSKByClientID(const std::string & id, std::string * psk)

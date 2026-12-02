@@ -98,7 +98,7 @@ void PoolThreaded::run()
         else
             break;
     }
-    delete acceptorSocket;
+    // The listener remains owned by this object until its destructor runs.
 }
 
 void PoolThreaded::stop()

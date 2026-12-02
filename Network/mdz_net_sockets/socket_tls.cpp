@@ -109,7 +109,9 @@ bool Socket_TLS::postConnectSubInitialization()
     }    
 
     if ( !(keys.getCAPath().empty()) || keys.getVerifyDefaultLocations() )
-        SSL_set_verify(sslh, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT | (certValidation==CERT_X509_NOVALIDATE?SSL_VERIFY_NONE:0) , nullptr);
+    {
+        SSL_set_verify(sslh, certValidation==CERT_X509_NOVALIDATE ? SSL_VERIFY_NONE : SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+    }
     else
     {
         // If there is no CA...
@@ -143,6 +145,11 @@ bool Socket_TLS::postConnectSubInitialization()
 
 bool Socket_TLS::postAcceptSubInitialization()
 {
+    if (!tlsParent)
+    {
+        lastError = "TLS parent is not configured";
+        return false;
+    }
     if (sslh!=nullptr)
         return false; // already connected (don't connect again)
 
@@ -181,7 +188,9 @@ bool Socket_TLS::postAcceptSubInitialization()
     }
 
     if ( !tlsParent->keys.getCAPath().empty() || tlsParent->keys.getVerifyDefaultLocations() )
-        SSL_set_verify(sslh, SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT | (certValidation==CERT_X509_NOVALIDATE?SSL_VERIFY_NONE:0) , nullptr);
+    {
+        SSL_set_verify(sslh, certValidation==CERT_X509_NOVALIDATE ? SSL_VERIFY_NONE : SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT, nullptr);
+    }
     else
     {
         // If there is no CA...
@@ -515,14 +524,10 @@ string Socket_TLS::getTLSPeerCN()
 
 int Socket_TLS::iShutdown(int mode)
 {
-    if (!sslh && getIsServer())
+    if (!sslh)
     {
         // Then is a listening socket... (shutdown like a normal tcp/ip connection)
         return Socket::iShutdown(mode);
-    }
-    else if (!sslh)
-    {
-        return -4;
     }
     else if (shutdown_proto_wr || (SSL_get_shutdown(sslh) & SSL_SENT_SHUTDOWN))
     {
@@ -592,6 +597,8 @@ Mantids::Network::Sockets::Socket_StreamBase * Socket_TLS::acceptConnection()
     acceptedTCPSock->getRemotePair(remotePair);
     acceptedTLSSock->setRemotePair(remotePair);
     acceptedTLSSock->setRemotePort(acceptedTCPSock->getRemotePort());
+    acceptedTLSSock->setUseIPv6(getUseIPv6());
+    acceptedTLSSock->setCertValidation(certValidation);
 
     // Inehrit certificates...
     acceptedTLSSock->setTLSParent(this);

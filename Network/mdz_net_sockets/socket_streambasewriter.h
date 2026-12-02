@@ -83,7 +83,8 @@ public:
     template<typename T>
     bool writeStringEx(const std::string & str,const uint64_t & maxSize = std::numeric_limits<T>::max()-1)
     {
-        if (str.size()>maxSize)
+        // The caller limit cannot enlarge the length field on the wire.
+        if (str.size()>maxSize || str.size()>std::numeric_limits<T>::max())
         {
             writeDeSync();
             return false;

@@ -64,9 +64,6 @@ public:
         bool readOK;
         T len;
 
-        // no data to be received:
-        if (*datalen == 0) return true;
-
         len = readU<T>(&readOK);
 
         if (readOK)
@@ -116,15 +113,23 @@ public:
                 return nullptr;
             }
 
-            // download and resize (be careful, datalen limit is here to prevent you to receive
-            char * odata = new char[expectedBytesCount+1];
+            // Reserve one byte for termination without wrapping the allocation size.
+            if (expectedBytesCount >= std::numeric_limits<size_t>::max())
+            {
+                *datalen = 0;
+                readDeSync();
+                return nullptr;
+            }
+
+            // Download the bounded payload and append a terminator.
+            char * odata = new char[static_cast<size_t>(expectedBytesCount)+1];
             if (!odata)
             {
                 readDeSync();
                 return nullptr; // not enough memory.
             }
 
-            memset(odata,0,expectedBytesCount+1);
+            memset(odata,0,static_cast<size_t>(expectedBytesCount)+1);
 
             if (!expectedBytesCount)
             {

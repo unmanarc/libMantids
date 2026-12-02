@@ -58,8 +58,11 @@ bool Socket_TCP::connectFrom(const char *bindAddress, const char *remoteHost, co
     // Iterate over DNS
     for (struct addrinfo *resiter=res; resiter && !connected; resiter = resiter->ai_next)
     {
-        if (sockfd >=0 ) closeSocket();
-        sockfd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+        if (isActive())
+        {
+            closeSocket();
+        }
+        sockfd = socket(resiter->ai_family, resiter->ai_socktype, resiter->ai_protocol);
         if (!isActive())
         {
             lastError = "socket() failed, " + std::string(strerror(errno));
@@ -87,7 +90,7 @@ bool Socket_TCP::connectFrom(const char *bindAddress, const char *remoteHost, co
             case AF_INET6:
             {
                 char ipAddr6[INET6_ADDRSTRLEN]="";
-                inet_ntop(AF_INET6, &(curAddrIn->sin_addr), ipAddr6, INET6_ADDRSTRLEN);
+                inet_ntop(AF_INET6, &((sockaddr_in6 *)curAddr)->sin6_addr, ipAddr6, INET6_ADDRSTRLEN);
                 setRemotePair(ipAddr6);
             }break;
             case AF_INET:
@@ -135,8 +138,11 @@ bool Socket_TCP::connectFrom(const char *bindAddress, const char *remoteHost, co
 
     if (!connected)
     {
+        closeSocket();
         if (lastError == "")
+        {
             lastError = std::string("Protocol Initialization Error.");
+        }
         return false;
     }
 
@@ -153,11 +159,10 @@ Sockets::Socket_StreamBase * Socket_TCP::acceptConnection()
 
     Socket_StreamBase * cursocket;
 
-    int32_t clilen;
-    struct sockaddr_in cli_addr;
-    clilen = sizeof(cli_addr);
+    struct sockaddr_storage cli_addr;
+    socklen_t clilen = sizeof(cli_addr);
 
-    if ((sdconn = accept(sockfd, (struct sockaddr *) &cli_addr, (socklen_t *)&clilen)) >= 0)
+    if ((sdconn = accept(sockfd, (struct sockaddr *) &cli_addr, &clilen)) >= 0)
     {
         if (tcpForceKeepAlive)
         {
@@ -175,9 +180,20 @@ Sockets::Socket_StreamBase * Socket_TCP::acceptConnection()
         cursocket = new Socket_TCP;
         // Set the proper socket-
         cursocket->setSocketFD(sdconn);
-        char ipAddr[INET6_ADDRSTRLEN];
-        inet_ntop(AF_INET, &cli_addr.sin_addr, ipAddr, sizeof(ipAddr)-1);
-        cursocket->setRemotePort(ntohs(cli_addr.sin_port));
+        char ipAddr[INET6_ADDRSTRLEN] = "";
+        if (cli_addr.ss_family == AF_INET6)
+        {
+            const sockaddr_in6 *peer = (const sockaddr_in6 *)&cli_addr;
+            inet_ntop(AF_INET6, &peer->sin6_addr, ipAddr, sizeof(ipAddr));
+            cursocket->setRemotePort(ntohs(peer->sin6_port));
+        }
+        else
+        {
+            const sockaddr_in *peer = (const sockaddr_in *)&cli_addr;
+            inet_ntop(AF_INET, &peer->sin_addr, ipAddr, sizeof(ipAddr));
+            cursocket->setRemotePort(ntohs(peer->sin_port));
+        }
+        cursocket->setUseIPv6(useIPv6);
         cursocket->setRemotePair(ipAddr);
 
         ((Socket_TCP *)cursocket)->setTcpNoDelayOption(tcpNoDelayOption);
@@ -222,21 +238,21 @@ bool Socket_TCP::tcpConnect(const unsigned short & addrFamily, const sockaddr *a
         // https://linux.die.net/man/7/tcp
 #ifdef TCP_KEEPIDLE
         //- the idle time (TCP_KEEPIDLE): time the connection needs to be idle to start sending keep-alive probes, 2 hours by default
-        if (setTCPOptionBool(TCP_KEEPIDLE,tcpKeepIdle))
+        if (setTCPOption(TCP_KEEPIDLE, &tcpKeepIdle, sizeof(tcpKeepIdle)))
         {
         }
 #endif
 
 #ifdef TCP_KEEPCNT
         //- the count (TCP_KEEPCNT): the number of probes to send before concluding the connection is down, default is 9
-        if (setTCPOptionBool(TCP_KEEPCNT,tcpKeepCnt))
+        if (setTCPOption(TCP_KEEPCNT, &tcpKeepCnt, sizeof(tcpKeepCnt)))
         {
         }
 #endif
 
 #ifdef TCP_KEEPINTVL
         //- the time interval (TCP_KEEPINTVL): the interval between successive probes after the idle time, default is 75 seconds
-        if (setTCPOptionBool(TCP_KEEPINTVL,tcpKeepIntvl))
+        if (setTCPOption(TCP_KEEPINTVL, &tcpKeepIntvl, sizeof(tcpKeepIntvl)))
         {
         }
 #endif
@@ -258,14 +274,22 @@ bool Socket_TCP::tcpConnect(const unsigned short & addrFamily, const sockaddr *a
             struct timeval tv;
             tv.tv_sec = timeout;
             tv.tv_usec = 0;
+#ifndef _WIN32
+            // FD_SET cannot represent descriptors outside this fixed array.
+            if (sockfd >= FD_SETSIZE)
+            {
+                lastError = "Socket descriptor exceeds select() capacity";
+                return false;
+            }
+#endif
             FD_ZERO(&myset);
             FD_SET(sockfd, &myset);
 
             res2 = select(sockfd+1, nullptr, &myset, nullptr, timeout?&tv:nullptr);
 #ifdef _WIN32
-            if (res2 < 0 && WSAGetLastError() != WSAEINTR)
+            if (res2 < 0)
 #else
-            if (res2 < 0 && errno != EINTR)
+            if (res2 < 0)
 #endif
             {
 #ifdef _WIN32
@@ -321,30 +345,8 @@ bool Socket_TCP::tcpConnect(const unsigned short & addrFamily, const sockaddr *a
                     return false;
                 }
 
-                // Pass to blocking mode socket instead select it.
-                // And.. Even if we are connected, if we can't go back to blocking, disconnect.
-                if (!setBlockingMode(true))
-                {
-                    return false;
-                }
-
-                if (tcpForceKeepAlive)
-                {
-                    if (setSocketOptionBool(SOL_SOCKET, SO_KEEPALIVE, true))
-                    {
-                        lastError = "setsocketopt(SO_KEEPALIVE)";
-                        return false;
-                    }
-                }
-
-                if (setTCPOptionBool(TCP_NODELAY,tcpNoDelayOption))
-                {
-                    lastError = "setsocketopt(TCP_NODELAY)";
-                    return false;
-                }
-
-                // Connected!!!
-                return true;
+                // SO_ERROR confirms completion; apply options below for both
+                // immediate and asynchronous connection success.
             }
             else
             {
@@ -426,9 +428,21 @@ bool Socket_TCP::tcpConnect(const unsigned short & addrFamily, const sockaddr *a
             return false;
         }
     }
-    // What we are doing here?
-    setBlockingMode(true);
-    return false;
+    if (!setBlockingMode(true))
+    {
+        return false;
+    }
+    if (tcpForceKeepAlive && setSocketOptionBool(SOL_SOCKET, SO_KEEPALIVE, true))
+    {
+        lastError = "setsocketopt(SO_KEEPALIVE)";
+        return false;
+    }
+    if (setTCPOptionBool(TCP_NODELAY,tcpNoDelayOption))
+    {
+        lastError = "setsocketopt(TCP_NODELAY)";
+        return false;
+    }
+    return true;
 }
 
 bool Socket_TCP::getTcpNoDelayOption() const
@@ -484,6 +498,10 @@ void Socket_TCP::setTcpKeepIdle(int newTcpKeepIdle)
 
 bool Socket_TCP::listenOn(const uint16_t & port, const char * listenOnAddr, const int32_t & recvbuffer,const int32_t & backlog)
 {
+    if (isActive())
+    {
+        closeSocket();
+    }
     sockfd = socket(useIPv6?AF_INET6:AF_INET, SOCK_STREAM, 0);
     if (!isActive())
     {
@@ -506,21 +524,21 @@ bool Socket_TCP::listenOn(const uint16_t & port, const char * listenOnAddr, cons
         // https://linux.die.net/man/7/tcp
 #ifdef TCP_KEEPIDLE
         //- the idle time (TCP_KEEPIDLE): time the connection needs to be idle to start sending keep-alive probes, 2 hours by default
-        if (setTCPOptionBool(TCP_KEEPIDLE, tcpKeepIdle))
+        if (setTCPOption(TCP_KEEPIDLE, &tcpKeepIdle, sizeof(tcpKeepIdle)))
         {
         }
 #endif
 
 #ifdef TCP_KEEPCNT
         //- the count (TCP_KEEPCNT): the number of probes to send before concluding the connection is down, default is 9
-        if (setTCPOptionBool(TCP_KEEPCNT, tcpKeepCnt))
+        if (setTCPOption(TCP_KEEPCNT, &tcpKeepCnt, sizeof(tcpKeepCnt)))
         {
         }
 #endif
 
 #ifdef TCP_KEEPINTVL
         //- the time interval (TCP_KEEPINTVL): the interval between successive probes after the idle time, default is 75 seconds
-        if (setTCPOptionBool(TCP_KEEPINTVL, tcpKeepIntvl))
+        if (setTCPOption(TCP_KEEPINTVL, &tcpKeepIntvl, sizeof(tcpKeepIntvl)))
         {
         }
 #endif

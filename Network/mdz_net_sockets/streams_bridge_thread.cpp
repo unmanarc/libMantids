@@ -129,6 +129,11 @@ int Bridge_Thread::processPipe(Side fwd)
             }
 
             // Attempt to read from the dst
+            // The wire length is independent of the configured allocation.
+            if (bytesReceived > blockSize)
+            {
+                return -1;
+            }
             if (!dst->readFull(curBlock,(uint16_t)bytesReceived))
                 return -1;
 

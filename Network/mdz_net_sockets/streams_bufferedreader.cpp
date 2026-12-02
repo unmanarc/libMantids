@@ -7,6 +7,7 @@ using namespace NetStreams;
 BufferedReader::BufferedReader(Socket_StreamBase *stream, const size_t &bufferSize)
 {
     this->stream = stream;
+    maxBufferSize = bufferSize;
     buffer = malloc(bufferSize);
     bufferOK = buffer!=nullptr;
     currentBufferSize=0;
@@ -19,6 +20,10 @@ BufferedReader::~BufferedReader()
 
 BufferedReader::eStreamBufferReadErrors BufferedReader::bufferedReadUntil(void *data, size_t *len, int delimiter)
 {
+    if (!bufferOK || !stream)
+    {
+        return E_STREAMBUFFER_READ_DISCONNECTED;
+    }
     while (true)
     {
         // Check in the buffer.
@@ -33,15 +38,23 @@ BufferedReader::eStreamBufferReadErrors BufferedReader::bufferedReadUntil(void *
         ssize_t readSize = stream->partialRead(static_cast<char *>(buffer)+currentBufferSize,maxBufferSize-currentBufferSize);
 
         // If disconneted, report, if not, add to the buffer...
-        if (readSize < 0 )
+        if (readSize <= 0)
+        {
             return E_STREAMBUFFER_READ_DISCONNECTED;
+        }
         else
+        {
             currentBufferSize+=readSize;
+        }
     }
 }
 
 BufferedReader::eStreamBufferReadErrors BufferedReader::bufferedReadUntil(std::string *str, int delimiter)
 {
+    if (!bufferOK || !stream)
+    {
+        return E_STREAMBUFFER_READ_DISCONNECTED;
+    }
     while (true)
     {
         // Check in the buffer.
@@ -56,10 +69,14 @@ BufferedReader::eStreamBufferReadErrors BufferedReader::bufferedReadUntil(std::s
         ssize_t readSize = stream->partialRead(static_cast<char *>(buffer)+currentBufferSize,maxBufferSize-currentBufferSize);
 
         // If disconneted, report, if not, add to the buffer...
-        if (readSize < 0 )
+        if (readSize <= 0)
+        {
             return E_STREAMBUFFER_READ_DISCONNECTED;
+        }
         else
+        {
             currentBufferSize+=readSize;
+        }
     }
 }
 

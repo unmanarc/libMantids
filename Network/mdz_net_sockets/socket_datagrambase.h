@@ -18,8 +18,10 @@ class Socket_DatagramBase : public Socket
 public:
     struct Block
     {
+        /** @brief Initialize an empty datagram and its source address. */
         Block()
         {
+            memset(&addr, 0, sizeof(addr));
             data = nullptr;
             datalen = -1;
         }
@@ -27,10 +29,13 @@ public:
         {
             this->free();
         }
+        /** @brief Release owned payload storage; repeated calls are safe. */
         void free()
         {
-            if (data) delete [] data;
+            delete [] data;
+            data = nullptr;
         }
+        /** @brief Copy a supported payload and record its byte count. */
         void copy(void * _data, int dlen)
         {
             if (dlen>0 && dlen<1024*1024) // MAX: 1Mb.
@@ -38,6 +43,7 @@ public:
                 this->free();
                 data = new unsigned char[dlen];
                 memcpy(data,_data,dlen);
+                datalen = dlen;
             }
         }
         struct sockaddr addr;

@@ -122,7 +122,7 @@ std::pair<Socket_StreamBase *,Socket_StreamBase *> Socket_StreamBase::GetSocketP
 
     Sockets::Socket_TCP * llsock = new Sockets::Socket_TCP, * lsock = nullptr, * rsock = new Sockets::Socket_TCP;
     llsock->listenOn(0,"127.0.0.1");
-    rsock->connectTo("127.0.0.1",lsock->getPort());
+    rsock->connectTo("127.0.0.1",llsock->getPort());
     lsock = (Sockets::Socket_TCP *)llsock->acceptConnection();
     llsock->closeSocket();
     delete llsock;
@@ -224,6 +224,10 @@ bool Socket_StreamBase::readFull(void* data, const uint64_t& expectedDataBytesCo
         if (partialReceivedBytesCount < 0)
         {
             // Read Error.
+            if (receivedDataBytesCount != nullptr)
+            {
+                *receivedDataBytesCount = curReceivedBytesCount;
+            }
             return false;
         }
         else if (partialReceivedBytesCount == 0)

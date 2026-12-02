@@ -172,8 +172,10 @@ bool Socket_TLS::TLSKeyParameters::initTLSKeys( SSL_CTX *ctx, SSL *sslh, std::li
         {
             // It takes ownership. (list now belongs to sslContext, no need to free)
             SSL_set_client_CA_list( sslh, list );
-            if (iVerifyMaxDepth >=0 -1)
+            if (iVerifyMaxDepth >= 0)
+            {
                 SSL_set_verify_depth( sslh, iVerifyMaxDepth);
+            }
         }
         // TODO: warn if the list is zero.
     }
@@ -191,8 +193,15 @@ bool Socket_TLS::TLSKeyParameters::initTLSKeys( SSL_CTX *ctx, SSL *sslh, std::li
 
     // TLSv1.3 parameters:
 #if OPENSSL_VERSION_NUMBER >= 0x1010000fL
-    ERR_ON_ZERO(!sTLSSharedGroups.empty() && SSL_set1_groups_list(sslh,sTLSSharedGroups.c_str()), "SSL_set1_groups_list Failed for your shared groups.");
-    ERR_ON_ZERO(!sTLSCipherSuites.empty() && SSL_set_ciphersuites(sslh,sTLSCipherSuites.c_str()), "SSL_set_ciphersuites Failed for your cipher suites.");
+    // Empty optional lists retain the OpenSSL defaults.
+    if (!sTLSSharedGroups.empty())
+    {
+        ERR_ON_ZERO(SSL_set1_groups_list(sslh,sTLSSharedGroups.c_str()), "SSL_set1_groups_list Failed for your shared groups.");
+    }
+    if (!sTLSCipherSuites.empty())
+    {
+        ERR_ON_ZERO(SSL_set_ciphersuites(sslh,sTLSCipherSuites.c_str()), "SSL_set_ciphersuites Failed for your cipher suites.");
+    }
 #endif
     // TLSv1.2 Cipher List
     ERR_ON_ZERO(!sTLSCipherList.empty() && SSL_set_cipher_list( sslh, sTLSCipherList.c_str()), "SSL_set_cipher_list Failed for your cipher list.");
@@ -247,6 +256,10 @@ unsigned int Socket_TLS::TLSKeyParameters::cbPSKServer(SSL *ssl, const char *ide
 unsigned int Socket_TLS::TLSKeyParameters::cbPSKClient(SSL *ssl, const char *hint, char *identity, unsigned int max_identity_len, unsigned char *psk, unsigned int max_psk_len)
 {  
     auto * pskValue = PSKStaticHdlr::getClientValue(ssl);
+    if (!pskValue || max_identity_len == 0 || max_psk_len == 0)
+    {
+        return 0;
+    }
     snprintf((char *)psk,max_psk_len,"%s",  pskValue->psk.c_str() );
     snprintf(identity,max_identity_len,"%s", pskValue->identity.c_str() );
     return strlen((char *)psk);
