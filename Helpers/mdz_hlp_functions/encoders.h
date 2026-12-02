@@ -68,7 +68,9 @@ public:
 
 
     // Hex Helpers
+    /** @brief Return the high (part 1) or low (part 2) hexadecimal digit of a byte. */
     static char toHexPair(char value, char part);
+    /** @brief Convert an ASCII hexadecimal digit to its value, or zero if invalid. */
     static char hexToValue(char v);
 private:
     static bool getIfMustBeURLEncoded(char c, const eURLEncodingType &urlEncodingType);

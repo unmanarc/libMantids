@@ -1,6 +1,8 @@
 #include "mem.h"
 #include <cstdlib>
 #include <string.h>
+#include <new>
+#include <utility>
 
 using namespace std;
 using namespace Mantids::Helpers;
@@ -22,7 +24,7 @@ Mem::Mem()
 
 Mem::xBinContainer::xBinContainer(const char *_data, const uint64_t &len)
 {
-    if (len)
+    if (len && len <= MAX_SIZE_T)
     {
         this->data = malloc(len);
     }
@@ -42,7 +44,7 @@ Mem::xBinContainer::xBinContainer(const char *_data, const uint64_t &len)
 
 Mem::xBinContainer::xBinContainer(const uint64_t &len)
 {
-    if (len)
+    if (len && len <= MAX_SIZE_T)
     {
         data = malloc(len);
     }
@@ -59,10 +61,35 @@ Mem::xBinContainer::xBinContainer(const uint64_t &len)
 
 }
 
+Mem::xBinContainer::xBinContainer(const xBinContainer &other) : xBinContainer(other.containerLength)
+{
+    if (!data && other.containerLength)
+    {
+        throw std::bad_alloc();
+    }
+    usedSize = other.usedSize;
+    memcpy64(data,other.data,usedSize);
+}
+
+Mem::xBinContainer &Mem::xBinContainer::operator=(const xBinContainer &other)
+{
+    if (this != &other)
+    {
+        // Allocate first so a failed copy leaves the original buffer intact.
+        xBinContainer copy(other);
+        std::swap(data,copy.data);
+        std::swap(usedSize,copy.usedSize);
+        std::swap(containerLength,copy.containerLength);
+    }
+    return *this;
+}
+
 Mem::xBinContainer::~xBinContainer()
 {
     if (data)
+    {
         free(data);
+    }
 
     data = nullptr;
     containerLength = 0;
@@ -72,7 +99,9 @@ Mem::xBinContainer::~xBinContainer()
 void Mem::xBinContainer::operator+=(const unsigned char &c)
 {
     if (usedSize == containerLength)
+    {
         return;
+    }
 
     unsigned char * data_c = (unsigned char *)(data);
     data_c[usedSize++] = c;
@@ -93,7 +122,10 @@ int Mem::memcmp64(const void *s1, const void *s2, uint64_t n)
         size_t curBlock = n>64*KB_MULT?64*KB_MULT:n;
         int v = memcmp(static_cast<const char*>(s1) + curOffset,
                        static_cast<const char*>(s2) + curOffset, curBlock);
-        if (v != 0) return v;
+        if (v != 0)
+        {
+            return v;
+        }
         curOffset += curBlock;
         n-=curBlock;
     }
@@ -111,7 +143,10 @@ int Mem::memicmp2(const void *s1, const void *s2, const uint64_t &n, const bool 
         for (uint64_t i=0;i<n;i++)
         {
             if (!icharcmp(static_cast<const unsigned char*>(s1)[i],
-                          static_cast<const unsigned char*>(s2)[i])) return -1;
+                          static_cast<const unsigned char*>(s2)[i]))
+            {
+                return -1;
+            }
         }
         return 0;
     }

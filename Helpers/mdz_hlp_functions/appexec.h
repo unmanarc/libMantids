@@ -58,7 +58,10 @@ public:
 class AppSpawn
 {
 public:
+    /** @brief Initialize a process launcher with no active child or pipes. */
     AppSpawn();
+    /** @brief Release file actions and any unread pipe descriptors. */
+    ~AppSpawn();
 
     /**
      * @brief setExec Set executable path

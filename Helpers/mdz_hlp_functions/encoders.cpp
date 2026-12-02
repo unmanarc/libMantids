@@ -2,6 +2,7 @@
 #include <string.h>
 #include <random>
 #include <inttypes.h>
+#include <locale>
 
 using namespace std;
 using namespace Mantids::Helpers;
@@ -23,7 +24,7 @@ string Encoders::fromBase64Obf(const string &sB64Buf, const uint64_t & seed)
 
     while (     count-- &&
                 ( sB64Buf[bufPos] != '=')  &&
-                (isalnum(sB64Buf[bufPos]) || (sB64Buf[bufPos] == '/') || (sB64Buf[bufPos] == '+'))
+                (b64Chars.find(sB64Buf[bufPos]) != std::string::npos)
            )
     {
         cont4[x++]=sB64Buf[bufPos];
@@ -79,10 +80,14 @@ string Encoders::toBase64Obf(const unsigned char *buf, uint64_t count,  const ui
 
     unsigned char * obfBuf = static_cast<unsigned char *>(malloc(count));
     if (!obfBuf)
+    {
         return "";
+    }
 
     for ( size_t i=0; i<count; i++ )
+    {
         obfBuf[i] = buf[i]^dis(gen);
+    }
 
     r = toBase64(obfBuf,count);
     free(obfBuf);
@@ -98,7 +103,9 @@ std::shared_ptr<Mem::xBinContainer> Encoders::fromBase64ToBin(const std::string 
 {
     auto r = std::make_shared<Mem::xBinContainer>( sB64Buf.length() );
     if (!r->data)
+    {
         return r;
+    }
 
     unsigned char cont4[4], cont3[3];
     uint64_t count=sB64Buf.size(), x=0, y=0;
@@ -106,7 +113,7 @@ std::shared_ptr<Mem::xBinContainer> Encoders::fromBase64ToBin(const std::string 
 
     while (     count-- &&
                 ( sB64Buf[bufPos] != '=')  &&
-                (isalnum(sB64Buf[bufPos]) || (sB64Buf[bufPos] == '/') || (sB64Buf[bufPos] == '+'))
+                (b64Chars.find(sB64Buf[bufPos]) != std::string::npos)
            )
     {
         cont4[x++]=sB64Buf[bufPos]; bufPos++;
@@ -144,7 +151,10 @@ std::shared_ptr<Mem::xBinContainer> Encoders::fromBase64ToBin(const std::string 
         cont3[1]=((cont4[1] & 0xf) << 4) + ((cont4[2] & 0x3c) >> 2);
         cont3[2]=((cont4[2] & 0x3) << 6) + cont4[3];
 
-        for (y=0; (y < x - 1); y++) *r += cont3[y];
+        for (y=0; (y < x - 1); y++)
+        {
+            *r += cont3[y];
+        }
     }
 
     return r;
@@ -159,7 +169,7 @@ string Encoders::fromBase64(const string &sB64Buf)
 
     while (     count-- &&
                 ( sB64Buf[bufPos] != '=')  &&
-                (isalnum(sB64Buf[bufPos]) || (sB64Buf[bufPos] == '/') || (sB64Buf[bufPos] == '+'))
+                (b64Chars.find(sB64Buf[bufPos]) != std::string::npos)
            )
     {
         cont4[x++]=sB64Buf[bufPos]; bufPos++;
@@ -197,7 +207,10 @@ string Encoders::fromBase64(const string &sB64Buf)
         cont3[1]=((cont4[1] & 0xf) << 4) + ((cont4[2] & 0x3c) >> 2);
         cont3[2]=((cont4[2] & 0x3) << 6) + cont4[3];
 
-        for (y=0; (y < x - 1); y++) decodedString += cont3[y];
+        for (y=0; (y < x - 1); y++)
+        {
+            decodedString += cont3[y];
+        }
     }
 
     return decodedString;
@@ -261,7 +274,10 @@ string Encoders::toBase64(const unsigned char *buf, uint64_t count)
 
 string Encoders::toURL(const string &str, const eURLEncodingType & urlEncodingType)
 {
-    if (!str.size()) return "";
+    if (!str.size())
+    {
+        return "";
+    }
 
     size_t x=0;
     std::string out;
@@ -286,11 +302,14 @@ string Encoders::toURL(const string &str, const eURLEncodingType & urlEncodingTy
 string Encoders::fromURL(const string &urlEncodedStr)
 {
     std::string r;
-    if (!urlEncodedStr.size()) return "";
+    if (!urlEncodedStr.size())
+    {
+        return "";
+    }
 
     for (size_t i=0; i<urlEncodedStr.size();i++)
     {
-        if ( urlEncodedStr[i] == '%' && i+3<=urlEncodedStr.size() && isxdigit(urlEncodedStr[i+1]) && isxdigit(urlEncodedStr[i+2]) )
+        if ( urlEncodedStr[i] == '%' && i+3<=urlEncodedStr.size() && std::isxdigit(urlEncodedStr[i+1], std::locale::classic()) && std::isxdigit(urlEncodedStr[i+2], std::locale::classic()) )
         {
             char v = hexToValue(urlEncodedStr[i+1])*0x10 + hexToValue(urlEncodedStr[i+2]);
             r+=v;
@@ -319,7 +338,9 @@ string Encoders::toHex(const unsigned char *data, size_t len)
 void Encoders::fromHex(const string &hexValue, unsigned char *data, size_t maxlen)
 {
     if ((hexValue.size()/2)<maxlen)
+    {
         maxlen=(hexValue.size()/2);
+    }
 
     for (size_t i=0;i<(maxlen*2);i+=2)
     {
@@ -330,8 +351,10 @@ void Encoders::fromHex(const string &hexValue, unsigned char *data, size_t maxle
 unsigned char Encoders::hexPairToByte(const char *bytes)
 {
     // Invalid HEX Code:
-    if (!isxdigit(bytes[0]) || !isxdigit(bytes[1]))
+    if (!std::isxdigit(bytes[0], std::locale::classic()) || !std::isxdigit(bytes[1], std::locale::classic()))
+    {
         return 0;
+    }
 
     // Valid HEX Code:
     char hexStr[3] = {static_cast<char>(bytes[0]), static_cast<char>(bytes[1]), '\0'};
@@ -346,7 +369,7 @@ void Encoders::replaceHexCodes(std::string &content)
     while ((pos = content.find("\\0x", pos)) != std::string::npos) {
 
         // Verify that there are two hexadecimal characters following "\\0x"
-        if (pos + 4 < content.size() && std::isxdigit(content[pos + 3]) && std::isxdigit(content[pos + 4])) {
+        if (pos + 4 < content.size() && std::isxdigit(content[pos + 3], std::locale::classic()) && std::isxdigit(content[pos + 4], std::locale::classic())) {
 
             // Extract the two hexadecimal characters
             char hexcodes[3] = { content[pos + 3], content[pos + 4], 0 };
@@ -365,50 +388,35 @@ void Encoders::replaceHexCodes(std::string &content)
 
 char Encoders::toHexPair(char value, char part)
 {
+    // Interpret binary input as an unsigned byte before extracting either nibble.
+    unsigned char byte = static_cast<unsigned char>(value);
     if (part == 1)
-        value = value/0x10;
+    {
+        byte >>= 4;
+    }
     else if (part == 2)
-        value = value&0xF;
-    if (value >= 0x0 && value <=0x9)
-        return '0'+value;
-    if (value >= 0xA && value <=0xF)
-        return 'A'+value-0xA;
-    return '0';
+    {
+        byte &= 0xF;
+    }
+    static const char digits[] = "0123456789ABCDEF";
+    return byte < 16 ? digits[byte] : '0';
 }
 
 char Encoders::hexToValue(char v)
 {
-    if (v>='0' && v<='9')
-        return v-'0';
-    if (v>='A' && v<='F')
-        return v-'A'+10;
-    if (v>='a' && v<='f')
-        return v-'a'+10;
-    return 0;
+    static const std::string digits = "0123456789ABCDEF";
+    size_t position = digits.find(std::toupper(v, std::locale::classic()));
+    return position == std::string::npos ? 0 : static_cast<char>(position);
 }
 
 bool Encoders::getIfMustBeURLEncoded(char c,const eURLEncodingType & urlEncodingType)
 {
+    // Encoding rules use the ASCII alphabet regardless of the process locale.
     if (urlEncodingType==ENC_QUOTEPRINT)
     {
-        // All printable chars but "
-        if (  c=='\"' )
-            return true;
-        if (c >= 32 && c<= 126)
-            return false;
+        return c == '"' || !std::isprint(c, std::locale::classic());
     }
-    else
-    {
-        // be strict: Only very safe chars...
-        if (c >= 'A' && c<= 'Z')
-            return false;
-        if (c >= 'a' && c<= 'z')
-            return false;
-        if (c >= '0' && c<= '9')
-            return false;
-    }
-
-    return true;
+    return !std::isalnum(c, std::locale::classic());
 }
 
 size_t Encoders::calcURLEncodingExpandedStringSize(const string &str,const eURLEncodingType & urlEncodingType)
@@ -416,8 +424,14 @@ size_t Encoders::calcURLEncodingExpandedStringSize(const string &str,const eURLE
     size_t x = 0;
     for (size_t i=0; i<str.size();i++)
     {
-        if ( getIfMustBeURLEncoded(str.at(i),urlEncodingType) ) x+=3;
-        else x+=1;
+        if ( getIfMustBeURLEncoded(str.at(i),urlEncodingType) )
+        {
+            x+=3;
+        }
+        else
+        {
+            x+=1;
+        }
     }
     return x;
 }

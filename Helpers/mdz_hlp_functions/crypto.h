@@ -12,6 +12,7 @@ namespace Mantids { namespace Helpers {
 class Crypto
 {
 public:
+    /** @brief Construct the cryptographic helpers. */
     Crypto();
 
 
@@ -43,7 +44,9 @@ public:
 
 
 private:
+    /** @brief Encode salt, tag and encrypted bytes using the selected IV length. */
     static std::string AES256EncryptB64_v0(const unsigned char * input, uint32_t inputLen, const char * key, uint32_t keyLen, int ivLength, bool * ok);
+    /** @brief Decode completed output, leaving an empty result on failure. */
     static std::shared_ptr<Mem::xBinContainer> AES256DecryptB64ToBin_v0(const std::string & input, const char *key, uint32_t keyLen, int ivLength, bool * ok);
 };
 

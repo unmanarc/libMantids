@@ -3,6 +3,8 @@
 
 #include <string>
 #include <random>
+#include <iterator>
+#include <utility>
 
 namespace Mantids { namespace Helpers {
 
@@ -48,7 +50,7 @@ public:
         n = (last-first);
         for (i=n-1; i>0; --i)
         {
-            std::uniform_int_distribution<> dis(0, static_cast<int>(i));
+            std::uniform_int_distribution<typename std::iterator_traits<RandomAccessIterator>::difference_type> dis(0, i);
             std::swap (first[i],first[dis(gen)]);
         }
     }

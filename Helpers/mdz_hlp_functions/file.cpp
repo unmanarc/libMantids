@@ -5,7 +5,9 @@
 std::string Mantids::Helpers::File::loadFileIntoString(const std::string &file, bool *ok)
 {
     if (ok)
+    {
         *ok = false;
+    }
 
     std::ifstream infile(file);
     if (!infile.is_open())
@@ -13,10 +15,22 @@ std::string Mantids::Helpers::File::loadFileIntoString(const std::string &file, 
         return "";
     }
 
-    std::string fileContent =  std::string((std::istreambuf_iterator<char>(infile)),std::istreambuf_iterator<char>());
+    std::string fileContent;
+    try
+    {
+        fileContent.assign(std::istreambuf_iterator<char>(infile),std::istreambuf_iterator<char>());
+    }
+    catch (const std::ios_base::failure &)
+    {
+        // Keep the documented status-based result when reading an open file fails.
+        return "";
+    }
 
+    // Iterator-based reads may throw on I/O errors; never report an incomplete read.
     if (ok)
-        *ok = true;
+    {
+        *ok = !infile.bad();
+    }
 
     infile.close();
     return fileContent;
@@ -30,7 +44,8 @@ bool Mantids::Helpers::File::loadStringIntoFile(const std::string &file, const s
     {
         outfile  << content;
         outfile.close();
-        return true;
+        // Closing flushes buffered data and can reveal a delayed write failure.
+        return !outfile.fail();
     }
     return false;
 }

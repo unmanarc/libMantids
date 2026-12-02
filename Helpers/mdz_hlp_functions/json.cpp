@@ -20,6 +20,17 @@ Mantids::Helpers::JSONReader2::JSONReader2()
     reader = builder.newCharReader();
 }
 
+Mantids::Helpers::JSONReader2::JSONReader2(const JSONReader2 &other) : JSONReader2()
+{
+    errors = other.errors;
+}
+
+Mantids::Helpers::JSONReader2 &Mantids::Helpers::JSONReader2::operator=(const JSONReader2 &other)
+{
+    errors = other.errors;
+    return *this;
+}
+
 Mantids::Helpers::JSONReader2::~JSONReader2()
 {
     delete reader;

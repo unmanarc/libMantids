@@ -20,7 +20,7 @@ typedef Json::Value json;
     ((j).isObject() && (j).isMember(x) && (j)[x].isDouble() ? (j)[x].asDouble() : (def))
 
 #define JSON_ASFLOAT(j, x, def) \
-    ((j).isObject() && (j).isMember(x) && (j)[x].isFloat() ? (j)[x].asFloat() : (def))
+    ((j).isObject() && (j).isMember(x) && (j)[x].isDouble() ? (j)[x].asFloat() : (def))
 
 #define JSON_ASINT(j, x, def) \
     ((j).isObject() && (j).isMember(x) && (j)[x].isInt() ? (j)[x].asInt() : (def))
@@ -38,58 +38,59 @@ typedef Json::Value json;
     ((j).isObject() && (j).isMember(key) && (j)[(key)].isArray())
 
 #define JSON_ASCSTRING_D(j,def) \
-    (j.isString()?j.asCString():def)
+    ((j).isString()?(j).asCString():(def))
 
 #define JSON_ASSTRING_D(j,def) \
-    (j.isString()?j.asString():def)
+    ((j).isString()?(j).asString():(def))
 
 #define JSON_ASBOOL_D(j,def) \
-    (j.isBool()?j.asBool():def)
+    ((j).isBool()?(j).asBool():(def))
 
 #define JSON_ASDOUBLE_D(j,def)  \
-    (j.isDouble()?j.asDouble():def)
+    ((j).isDouble()?(j).asDouble():(def))
 
 #define JSON_ASFLOAT_D(j,def) \
-    (j.isFloat()?j.asFloat():def)
+    ((j).isDouble()?(j).asFloat():(def))
 
 #define JSON_ASINT_D(j,def) \
-    (j.isInt()?j.asInt():def)
+    ((j).isInt()?(j).asInt():(def))
 
 #define JSON_ASINT64_D(j,def) \
-    (j.isInt64()?j.asInt64():def)
+    ((j).isInt64()?(j).asInt64():(def))
 
 #define JSON_ASUINT_D(j,def) \
-    (j.isUInt()?j.asUInt():def)
+    ((j).isUInt()?(j).asUInt():(def))
 
 #define JSON_ASUINT64_D(j,def) \
-    (j.isUInt64()?j.asUInt64():def)
+    ((j).isUInt64()?(j).asUInt64():(def))
 
 #define JSON_ISARRAY_D(j)  \
-    (j.isArray())
+    ((j).isArray())
 
+// Convert indexes before comparing so negative signed values use the fallback.
 #define JSON_ARRAY_ASSTRING(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isString() ? (j)[(i)].asString() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isString() ? (j)[static_cast<Json::ArrayIndex>(i)].asString() : (def))
 
 #define JSON_ARRAY_ASBOOL(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isBool() ? (j)[(i)].asBool() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isBool() ? (j)[static_cast<Json::ArrayIndex>(i)].asBool() : (def))
 
 #define JSON_ARRAY_ASDOUBLE(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isDouble() ? (j)[(i)].asDouble() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isDouble() ? (j)[static_cast<Json::ArrayIndex>(i)].asDouble() : (def))
 
 #define JSON_ARRAY_ASFLOAT(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isFloat() ? (j)[(i)].asFloat() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isDouble() ? (j)[static_cast<Json::ArrayIndex>(i)].asFloat() : (def))
 
 #define JSON_ARRAY_ASINT(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isInt() ? (j)[(i)].asInt() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isInt() ? (j)[static_cast<Json::ArrayIndex>(i)].asInt() : (def))
 
 #define JSON_ARRAY_ASINT64(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isInt64() ? (j)[(i)].asInt64() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isInt64() ? (j)[static_cast<Json::ArrayIndex>(i)].asInt64() : (def))
 
 #define JSON_ARRAY_ASUINT(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isUInt() ? (j)[(i)].asUInt() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isUInt() ? (j)[static_cast<Json::ArrayIndex>(i)].asUInt() : (def))
 
 #define JSON_ARRAY_ASUINT64(j, i, def) \
-    ((j).isArray() && ((i) < (j).size()) && (j)[(i)].isUInt64() ? (j)[(i)].asUInt64() : (def))
+    ((j).isArray() && (static_cast<Json::UInt64>(i) < (j).size()) && (j)[static_cast<Json::ArrayIndex>(i)].isUInt64() ? (j)[static_cast<Json::ArrayIndex>(i)].asUInt64() : (def))
 
 namespace Mantids { namespace Helpers {
 
@@ -100,6 +101,10 @@ std::list<std::string> jsonToStringList(const json &value, const std::string & s
 class JSONReader2 {
 public:
     JSONReader2();
+    /** @brief Create an independent reader with the same error text. */
+    JSONReader2(const JSONReader2 &other);
+    /** @brief Copy error text while retaining this reader's independent ownership. */
+    JSONReader2 &operator=(const JSONReader2 &other);
     ~JSONReader2();
 
     bool parse(const std::string& document, Json::Value& root);

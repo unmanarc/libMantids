@@ -9,6 +9,8 @@
 #else
 #include <algorithm>
 #include <fstream>
+#include <unistd.h>
+#include <sys/utsname.h>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string.hpp>
@@ -27,10 +29,11 @@ OS::OS()
 
 sLocalSysInfo OS::getLocalSysInfo()
 {
-    sLocalSysInfo x;
+    // Keep numeric fields deterministic even when an OS query fails.
+    sLocalSysInfo x = {};
 
 #ifndef _WIN32
-    char hostname[ 1024+1 ];
+    char hostname[ 1024+1 ] = {};
     gethostname(hostname,1024);
     x.hostname = hostname;
 #else
@@ -89,29 +92,22 @@ sLocalSysInfo OS::getLocalSysInfo()
             split(versionParts,lineInFile,is_any_of(" "),token_compress_on);
             if (versionParts.size()>=3)
             {
-                char * kernelFullVersion = strdup(versionParts.at(2).c_str());
-
-                char * pos1=nullptr,*pos2=nullptr;
-                if ((pos1=strrchr(kernelFullVersion,'.')) || (pos2=strrchr(kernelFullVersion,'-')))
-                {
-                    char * arch = (pos1>pos2?pos1:pos2);
-                    arch[0]=0;
-                    arch++;
-
-                    x.architectureName = boost::to_upper_copy(std::string(arch));
-
-                    if ( icontains(x.architectureName, "64") )
-                        x.architectureBits = 64;
-                    else
-                        x.architectureBits = 32;
-
-                    x.osVersion += " (Kernel " + std::string(kernelFullVersion) + ")";
-                }
-
-                free(kernelFullVersion);
+                x.osVersion += " (Kernel " + versionParts.at(2) + ")";
             }
         }
         infile.close();
+    }
+
+    // Kernel release suffixes are not architecture identifiers.
+    struct utsname systemInfo;
+    if (uname(&systemInfo) == 0)
+    {
+        x.architectureName = boost::to_upper_copy(std::string(systemInfo.machine));
+        x.architectureBits = icontains(x.architectureName,"64") ? 64 : 32;
+        if (x.architectureName == "S390X" || x.architectureName == "ALPHA")
+        {
+            x.architectureBits = 64;
+        }
     }
 
     // Get Processor Count:
@@ -123,7 +119,9 @@ sLocalSysInfo OS::getLocalSysInfo()
         while (std::getline(infile, lineInFile, '\n'))
         {
             if (starts_with(lineInFile,"processor\x09:"))
+            {
                 threadCount++;
+            }
         }
         infile.close();
     }
@@ -364,7 +362,7 @@ sLocalSysInfo OS::getLocalSysInfo()
 
     x.threadCount = sysInfo.dwNumberOfProcessors;
 
-    MEMORYSTATUSEX statex;
+    MEMORYSTATUSEX statex = {};
     statex.dwLength = sizeof (statex);
     GlobalMemoryStatusEx (&statex);
 

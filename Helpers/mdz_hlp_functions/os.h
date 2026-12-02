@@ -21,6 +21,7 @@ class OS
 public:
     OS();
 
+    /** @brief Query local OS details, leaving unavailable numeric values at zero. */
     static sLocalSysInfo getLocalSysInfo();
 
 };
