@@ -77,11 +77,11 @@ bool XFrameOpts::fromValue(const string &sValue)
     }
     else if ( iequals(parts[0],"SAMEORIGIN") )
     {
-        value = HTTP_XFRAME_DENY;
+        value = HTTP_XFRAME_SAMEORIGIN;
     }
     else if ( iequals(parts[0],"ALLOW-FROM") && parts.size()>=2 )
     {
-        value = HTTP_XFRAME_DENY;
+        value = HTTP_XFRAME_ALLOWFROM;
         fromURL = parts[1];
     }
     else

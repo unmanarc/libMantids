@@ -1,8 +1,10 @@
 #include "common_content.h"
 #include "common_content_chunked_subparser.h"
+#include "common_framing.h"
 
 #include <limits>
 #include <stdexcept>
+#include <boost/spirit/include/qi.hpp>
 
 // TODO: CHECK THIS CLASS
 using namespace Mantids::Protocols::HTTP;
@@ -25,7 +27,10 @@ Content::Content()
 
 Content::~Content()
 {
-    if (deleteOutStream) delete outStream;
+    if (deleteOutStream)
+    {
+        delete outStream;
+    }
 }
 
 bool Content::isDefaultStreamableObj()
@@ -41,98 +46,121 @@ void Content::setSecurityMaxPostDataSize(const uint64_t &value)
 
 Memory::Streams::SubParser::ParseStatus Content::parse()
 {
+    // Only close-delimited bodies may finish at transport EOF.
+    if (isStreamEnded() && currentMode != PROCMODE_CONNECTION_CLOSE)
+    {
+        return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    }
+
     switch (currentMode)
     {
-        case PROCMODE_CHUNK_SIZE:
+    case PROCMODE_CHUNK_SIZE:
+    {
+        uint32_t targetChunkSize = parseHttpChunkSize();
+        if (targetChunkSize == std::numeric_limits<uint32_t>::max() ||
+                currentContentLengthSize > securityMaxPostDataSize ||
+                targetChunkSize > securityMaxPostDataSize - currentContentLengthSize)
         {
-            size_t targetChunkSize;
-            if ((targetChunkSize=parseHttpChunkSize())!=std::numeric_limits<uint32_t>::max())
-            {
-                if (targetChunkSize>0)
-                {
-                    setParseMode(Memory::Streams::SubParser::PARSE_MODE_SIZE);
-                    setParseDataTargetSize(targetChunkSize);
-                    currentMode = PROCMODE_CHUNK_DATA;
-                    return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
-                }
-                else
-                {
-                    // Done... last chunk.
-                    // report that is last chunk.
-                    outStream->writeEOF(true);
-                    return Memory::Streams::SubParser::PARSE_STAT_GOTO_NEXT_SUBPARSER;
-                }
-            }
             return Memory::Streams::SubParser::PARSE_STAT_ERROR;
         }
-        case PROCMODE_CHUNK_DATA:
+        if (targetChunkSize)
         {
-            // Ok, continue
+            currentContentLengthSize += targetChunkSize;
             setParseMode(Memory::Streams::SubParser::PARSE_MODE_SIZE);
-            setParseDataTargetSize(2); // for CRLF.
-            currentMode = PROCMODE_CHUNK_CRLF;
-            // Proccess chunk into mem...
-            // TODO: validate when outstream is filled up.
-            getParsedBuffer()->appendTo(*outStream);
+            setParseDataTargetSize(targetChunkSize);
+            currentMode = PROCMODE_CHUNK_DATA;
+        }
+        else
+        {
+            // The zero chunk is followed by trailers and a final empty line.
+            setParseDataTargetSize(8*KB_MULT);
+            currentMode = PROCMODE_CHUNK_TRAILERS;
+        }
+        return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
+    }
+    case PROCMODE_CHUNK_DATA:
+    {
+        Memory::Streams::StreamableObject::Status status;
+        std::pair<bool,uint64_t> copied = getParsedBuffer()->appendTo(*outStream, status);
+        bool mimeEpilogue = outStream == &multiPartVars && status.finish;
+        if (!copied.first || (copied.second != getParsedBuffer()->size() && !mimeEpilogue) || !status.succeed)
+        {
+            return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+        }
+        setParseMode(Memory::Streams::SubParser::PARSE_MODE_SIZE);
+        setParseDataTargetSize(2);
+        currentMode = PROCMODE_CHUNK_CRLF;
+        return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
+    }
+    case PROCMODE_CHUNK_CRLF:
+    {
+        if (getParsedBuffer()->toString() != "\r\n")
+        {
+            return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+        }
+        setParseMode(Memory::Streams::SubParser::PARSE_MODE_DELIMITER);
+        setParseDelimiter("\r\n");
+        setParseDataTargetSize(1*KB_MULT);
+        currentMode = PROCMODE_CHUNK_SIZE;
+        return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
+    }
+    case PROCMODE_CHUNK_TRAILERS:
+    {
+        std::string trailer = getParsedBuffer()->toString();
+        if (trailer.empty())
+        {
+            outStream->writeEOF(true);
+            return outStream->getFailedWriteState() ? Memory::Streams::SubParser::PARSE_STAT_ERROR : Memory::Streams::SubParser::PARSE_STAT_GOTO_NEXT_SUBPARSER;
+        }
+        // Consume, but do not merge trailers into the framing headers.
+        if (trailer.find(':') == std::string::npos || trailer.find(':') == 0 ||
+                currentContentLengthSize > securityMaxPostDataSize ||
+                trailer.size() > securityMaxPostDataSize - currentContentLengthSize)
+        {
+            return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+        }
+        currentContentLengthSize += trailer.size();
+        return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
+    }
+    case PROCMODE_CONTENT_LENGTH:
+    case PROCMODE_CONNECTION_CLOSE:
+    {
+        Memory::Streams::StreamableObject::Status status;
+        std::pair<bool,uint64_t> copied = getParsedBuffer()->appendTo(*outStream, status);
+        // MIME can finish before the HTTP body ends; consume its optional epilogue.
+        bool mimeEpilogue = outStream == &multiPartVars && status.finish;
+        if (!copied.first || (copied.second != getParsedBuffer()->size() && !mimeEpilogue) || !status.succeed)
+        {
+            return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+        }
+        if (currentMode == PROCMODE_CONTENT_LENGTH && getLeftToparse() > 0)
+        {
             return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
         }
-        case PROCMODE_CHUNK_CRLF:
+        if (currentMode == PROCMODE_CONNECTION_CLOSE && !isStreamEnded())
         {
-            setParseMode(Memory::Streams::SubParser::PARSE_MODE_DELIMITER);
-            setParseDelimiter("\r\n");
-            setParseDataTargetSize(1*KB_MULT); // !1kb max (until fails).
-            currentMode = PROCMODE_CHUNK_SIZE;
             return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
         }
-        case PROCMODE_CONTENT_LENGTH:
-        {
-            // TODO: validate when outstream is filled up.
-            getParsedBuffer()->appendTo(*outStream);
-            if (getLeftToparse()>0)
-            {
-#ifdef DEBUG
-                printf("%p Content PROCMODE_CONTENT_LENGTH - left to parse: %lu\n",this, getLeftToparse());
-#endif
-                return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
-            }
-            else
-            {
-#ifdef DEBUG
-                printf("%p Content PROCMODE_CONTENT_LENGTH - EOS\n",this);
-#endif
-                // End of stream reached...
-                outStream->writeEOF(true);
-                return Memory::Streams::SubParser::PARSE_STAT_GOTO_NEXT_SUBPARSER;
-            }
-        }
-        case PROCMODE_CONNECTION_CLOSE:
-        {
-            // Content satisfied...
-            if (getParsedBuffer()->size())
-            {
-                // Parsing data...
-                // TODO: validate when outstream is filled up.
-                getParsedBuffer()->appendTo(*outStream);
-                return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
-            }
-            else
-            {
-                // No more data to parse, ending and processing it...
-                outStream->writeEOF(true);
-                return Memory::Streams::SubParser::PARSE_STAT_GOTO_NEXT_SUBPARSER;
-            }
-        }
+        outStream->writeEOF(true);
+        return outStream->getFailedWriteState() ? Memory::Streams::SubParser::PARSE_STAT_ERROR : Memory::Streams::SubParser::PARSE_STAT_GOTO_NEXT_SUBPARSER;
+    }
     }
     return Memory::Streams::SubParser::PARSE_STAT_ERROR;
 }
 
 uint32_t Content::parseHttpChunkSize()
 {
-    uint32_t parsedSize = getParsedBuffer()->toUInt32(16);
-    if ( parsedSize == std::numeric_limits<uint32_t>::max() || parsedSize>securityMaxHttpChunkSize)
+    std::string line = getParsedBuffer()->toString();
+    std::string::const_iterator first = line.begin(), last = line.end();
+    uint32_t parsedSize;
+    // Parse the hexadecimal token completely; extensions start after a semicolon.
+    if (!boost::spirit::qi::parse(first, last, boost::spirit::qi::hex, parsedSize) ||
+            (first != last && *first != ';') || parsedSize >= std::numeric_limits<uint32_t>::max() ||
+            parsedSize > securityMaxHttpChunkSize)
+    {
         return std::numeric_limits<uint32_t>::max();
-    else
-        return parsedSize;
+    }
+    return parsedSize;
 }
 
 Content::eTransmitionMode Content::getTransmitionMode() const
@@ -207,12 +235,25 @@ bool Content::stream(Memory::Streams::StreamableObject::Status & wrStat)
     case TRANSMIT_MODE_CHUNKS:
     {
         Content_Chunked_SubParser retr(upStream);
-        return outStream->streamTo(&retr,wrStat) && upStream->getFailedWriteState()==0;
+        if (!outStream->streamTo(&retr,wrStat) || !retr.endBuffer())
+        {
+            wrStat.succeed = false;
+            return false;
+        }
+        // Include the terminal chunk, which endBuffer writes with a local status.
+        wrStat += 5;
+        return wrStat.succeed && upStream->getFailedWriteState()==0;
     }
     case TRANSMIT_MODE_CONTENT_LENGTH:
     case TRANSMIT_MODE_CONNECTION_CLOSE:
     {
-        return outStream->streamTo(upStream, wrStat) && upStream->getFailedWriteState()==0;
+        if (clientMode)
+        {
+            // Finishing an outgoing request must leave the socket open for its response.
+            Framing::Writer writer(upStream);
+            return outStream->streamTo(&writer, wrStat) && wrStat.succeed && upStream->getFailedWriteState()==0;
+        }
+        return outStream->streamTo(upStream, wrStat) && wrStat.succeed && upStream->getFailedWriteState()==0;
     }
     }
     return true;
@@ -221,6 +262,7 @@ bool Content::stream(Memory::Streams::StreamableObject::Status & wrStat)
 void Content::setTransmitionMode(const eTransmitionMode &value)
 {
     transmitionMode = value;
+    currentContentLengthSize = 0;
 
     switch (transmitionMode)
     {

@@ -18,6 +18,8 @@ MIME_Sub_Content::MIME_Sub_Content()
 #endif
 
     contentContainer = nullptr;
+    maxContentSize = 32*KB_MULT;
+    maxContentSizeUntilGoingToFS = 0;
     replaceContentContainer(new Memory::Containers::B_Chunks);
     setParseMode(Memory::Streams::SubParser::PARSE_MODE_DIRECT_DELIMITER);
     setBoundary("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX");

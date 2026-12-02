@@ -1,4 +1,5 @@
 #include "httpv1_client.h"
+#include "common_framing.h"
 
 #include <boost/algorithm/string.hpp>
 #include <mdz_hlp_functions/encoders.h>
@@ -25,11 +26,17 @@ bool HTTPv1_Client::initProtocol()
     Memory::Streams::StreamableObject::Status wrStat;
 
     if (!clientRequest.requestLine.stream(wrStat))
+    {
         return false;
+    }
     if (!streamClientHeaders(wrStat))
+    {
         return false;
+    }
     if (!clientRequest.content.stream(wrStat))
+    {
         return false;
+    }
 
     // Succesfully initialized...
     return true;
@@ -41,6 +48,14 @@ bool HTTPv1_Client::changeToNextParser()
         currentParser = &serverResponse.headers;
     else if (currentParser == &serverResponse.headers)
     {
+        unsigned short code = serverResponse.status.getRetCode();
+        if (code >= 100 && code < 200 && code != 101)
+        {
+            // Informational headers belong to this response only.
+            serverResponse.headers.clear();
+            currentParser = &serverResponse.status;
+            return true;
+        }
         // Process incoming server headers here:
         /////////////////////////////////////////////////////////////////////////
 
@@ -87,7 +102,7 @@ bool HTTPv1_Client::changeToNextParser()
                     boost::trim_left(authHeader);
 
                     // 6. Check if the string starts and ends with quotes
-                    if (authHeader.front() == '"' && authHeader.back() == '"')
+                    if (authHeader.size() >= 2 && authHeader.front() == '"' && authHeader.back() == '"')
                     {
                         // TODO: url enconded
                         // Extract the value inside the quotes
@@ -111,32 +126,58 @@ bool HTTPv1_Client::changeToNextParser()
     }
     else // END.
         currentParser = nullptr;
-    return true;
+    return getFailedWriteState() == 0;
 }
 
 void HTTPv1_Client::parseHeaders2ServerCookies()
 {
-    std::list<MIME::MIME_HeaderOption *> setCookies = serverResponse.headers.getOptionsByName("");
+    std::list<MIME::MIME_HeaderOption *> setCookies = serverResponse.headers.getOptionsByName("Set-Cookie");
     for (MIME::MIME_HeaderOption *serverCookie : setCookies)
+    {
         serverResponse.cookies.parseCookie(serverCookie->getOrigValue());
+    }
 }
 
 Memory::Streams::SubParser *HTTPv1_Client::parseHeaders2TransmitionMode()
 {
-    serverResponse.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONNECTION_CLOSE);
-    // Set Content Data Reception Mode.
-    if (serverResponse.headers.exist("Content-Length"))
+    unsigned short code = serverResponse.status.getRetCode();
+    if (clientRequest.requestLine.getRequestMethod() == "HEAD" ||
+            (code >= 100 && code < 200) || code == 204 || code == 304 ||
+            (clientRequest.requestLine.getRequestMethod() == "CONNECT" && code >= 200 && code < 300))
     {
-        uint64_t len = serverResponse.headers.getOptionAsUINT64("Content-Length");
-        serverResponse.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONTENT_LENGTH);
-
-        // Error setting up that size or no data... (don't continue)
-        if (!len || !serverResponse.content.setContentLenSize(len))
-            return nullptr;
+        return nullptr;
     }
-    else if (icontains(serverResponse.headers.getOptionValueStringByName("Transfer-Encoding"), "CHUNKED"))
-        serverResponse.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CHUNKS);
 
+    uint64_t length;
+    bool chunked = serverResponse.headers.exist("Transfer-Encoding");
+    if (!Common::Framing::parseContentLength(serverResponse.headers, length) ||
+            (chunked && serverResponse.headers.exist("Content-Length")) ||
+            (chunked && !Common::Framing::isChunked(serverResponse.headers)))
+    {
+        setFailedWriteState();
+        return nullptr;
+    }
+    if (chunked)
+    {
+        serverResponse.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CHUNKS);
+    }
+    else if (serverResponse.headers.exist("Content-Length"))
+    {
+        serverResponse.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONTENT_LENGTH);
+        if (!serverResponse.content.setContentLenSize(length))
+        {
+            setFailedWriteState();
+            return nullptr;
+        }
+        if (!length)
+        {
+            return nullptr;
+        }
+    }
+    else
+    {
+        serverResponse.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONNECTION_CLOSE);
+    }
     return &serverResponse.content;
 }
 
@@ -145,14 +186,27 @@ bool HTTPv1_Client::streamClientHeaders(Memory::Streams::StreamableObject::Statu
     // Act as a server. Send data from here.
     uint64_t strsize;
 
-    // Can't use chunked mode on client.
-    if ((strsize = clientRequest.content.getStreamSize()) == std::numeric_limits<uint64_t>::max())
-        return false;
-    else
+    if (clientRequest.content.isDefaultStreamableObj() &&
+            clientRequest.content.getContainerType() != Common::Content::CONTENT_TYPE_BIN)
     {
-        clientRequest.headers.remove("Connection");
-        clientRequest.headers.replace("Content-Length", std::to_string(strsize));
+        Memory::Containers::B_Chunks *serialized = new Memory::Containers::B_Chunks;
+        Memory::Streams::StreamableObject::Status status;
+        if (!clientRequest.content.getStreamableObj()->streamTo(serialized, status) || !status.succeed)
+        {
+            delete serialized;
+            return false;
+        }
+        clientRequest.content.setStreamableObj(serialized, true);
     }
+    if ((strsize = clientRequest.content.getStreamSize()) == std::numeric_limits<uint64_t>::max())
+    {
+        return false;
+    }
+    // Requests are always length-delimited, independent of a previous receive mode.
+    clientRequest.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONTENT_LENGTH);
+    clientRequest.headers.remove("Transfer-Encoding");
+    clientRequest.headers.replace("Connection", "Close");
+    clientRequest.headers.replace("Content-Length", std::to_string(strsize));
 
     // Put client cookies:
     clientCookies.putOnHeaders(&clientRequest.headers);
@@ -160,7 +214,7 @@ bool HTTPv1_Client::streamClientHeaders(Memory::Streams::StreamableObject::Statu
     // Put basic authentication on headers:
     if (clientRequest.basicAuth.bEnabled)
     {
-        clientRequest.headers.replace("Authentication", "Basic " + Helpers::Encoders::toBase64(clientRequest.basicAuth.user + ":" + clientRequest.basicAuth.pass));
+        clientRequest.headers.replace("Authorization", "Basic " + Helpers::Encoders::toBase64(clientRequest.basicAuth.user + ":" + clientRequest.basicAuth.pass));
     }
 
     clientRequest.headers.replace("User-Agent", clientRequest.userAgent);
@@ -195,6 +249,8 @@ HTTPv1_Client::PostMIMERequest HTTPv1_Client::prepareRequestAsPostMIME(const std
     clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_MIME);
     req.urlVars = (Common::URLVars *) clientRequest.requestLine.urlVars();
     req.postVars = clientRequest.content.getMultiPartVars();
+    req.postVars->setMultiPartType("multipart/form-data");
+    clientRequest.headers.replace("Content-Type", "multipart/form-data; boundary=" + req.postVars->getMultiPartBoundary());
 
     return req;
 }
@@ -208,6 +264,7 @@ HTTPv1_Client::PostURLRequest HTTPv1_Client::prepareRequestAsPostURL(const std::
     clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_URL);
     req.urlVars = (Common::URLVars *) clientRequest.requestLine.urlVars();
     req.postVars = clientRequest.content.getUrlPostVars();
+    clientRequest.headers.replace("Content-Type", "application/x-www-form-urlencoded");
 
     return req;
 }
@@ -231,4 +288,9 @@ void HTTPv1_Client::addURLVar(const std::string &varName, const std::string &var
 void HTTPv1_Client::addCookie(const std::string &cookieName, const std::string &cookieVal)
 {
     clientCookies.addCookieVal(cookieName, cookieVal);
+}
+
+void HTTPv1_Client::setBasicAuthentication(const std::string &user, const std::string &pass)
+{
+    clientRequest.basicAuth.setAuthentication(user, pass);
 }

@@ -26,7 +26,7 @@ StreamableObject::Status Parser::parseObject(Parser::ErrorMSG *err)
     initialized = initProtocol();
     if (initialized)
     {
-        if (!(ret=streamableObject->streamTo(this,upd)) || !upd.succeed)
+        if (!(ret=streamableObject->streamTo(this,upd)) || !upd.succeed || getFailedWriteState()!=0)
         {
             upd.succeed=false;
             *err=getFailedWriteState()!=0?PARSING_ERR_READ:PARSING_ERR_PARSE;
@@ -77,15 +77,25 @@ StreamableObject::Status Parser::write(const void *buf, const size_t &count, Sta
     return ret;
 }
 
-void Parser::writeEOF(bool)
+void Parser::writeEOF(bool succeed)
 {
     size_t ttl = 0;
     bool finished = false;
-    parseData("",0, &ttl,&finished);
+    // Preserve EOF validation errors even when the transport ignores this void result.
+    if (!succeed || (currentParser && !parseData("",0, &ttl,&finished).first))
+    {
+        setFailedWriteState();
+    }
 }
 
 std::pair<bool, uint64_t> Parser::parseData(const void *buf, size_t count, size_t *ttl, bool *finished)
 {
+    if (!currentParser)
+    {
+        // A completed nested parser can leave bytes for its enclosing protocol.
+        *finished = true;
+        return std::make_pair(true,static_cast<uint64_t>(0));
+    }
     if (*ttl>maxTTL)
     {
         // TODO: reset TTL?

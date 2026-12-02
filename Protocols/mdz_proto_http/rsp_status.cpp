@@ -1,4 +1,5 @@
 #include "rsp_status.h"
+#include "common_framing.h"
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string.hpp>
 
@@ -66,6 +67,7 @@ Status::Status()
     setParseDelimiter("\r\n");
     setParseDataTargetSize(128);
     subParserName = "Status";
+    setRetCode(S_200_OK);
 
 }
 
@@ -86,10 +88,18 @@ Memory::Streams::SubParser::ParseStatus Status::parse()
     split(requestParts,clientRequest,is_any_of("\t "),token_compress_on);
 
     // We need almost 2 parameters.
-    if (requestParts.size()<2) return Memory::Streams::SubParser::PARSE_STAT_ERROR;
-
+    if (isStreamEnded() || requestParts.size() < 2)
+    {
+        return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    }
     httpVersion.parseVersion(requestParts[0]);
-    responseRetCode = strtoul(requestParts[1].c_str(),nullptr,10);
+    uint64_t code;
+    if (httpVersion.getVersionMajor() != 1 || requestParts[1].size() != 3 ||
+            !Common::Framing::parseUnsigned(requestParts[1], code) || code < 100 || code > 599)
+    {
+        return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    }
+    responseRetCode = static_cast<unsigned short>(code);
     responseMessage = "";
 
     if (requestParts.size()>=3)

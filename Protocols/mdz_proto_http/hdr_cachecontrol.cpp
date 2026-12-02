@@ -73,13 +73,18 @@ void CacheControl::fromString(const std::string &str)
 
     setDefaults();
 
-    bool firstVal = true;
+    // Parsing received directives must not invent the server's default no-store.
+    optionNoStore = false;
     for (const string & param : params)
     {
         std::string paramLower = boost::to_lower_copy(param);
 
         if      (paramLower == "no-store") optionNoStore = true;
         else if (paramLower == "no-cache") optionNoCache = true;
+        else if (paramLower == "must-revalidate")
+        {
+            optionMustRevalidate = true;
+        }
         else if (paramLower == "private") optionPrivate = true;
         else if (paramLower == "public") optionPublic= true;
         else if (paramLower == "immutable") optionImmutable= true;

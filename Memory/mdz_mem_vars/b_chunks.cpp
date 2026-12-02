@@ -563,11 +563,11 @@ std::pair<bool, uint64_t> B_Chunks::findChar(const int &c, const uint64_t &roOff
 void B_Chunks::recalcChunkOffsets()
 {
     unsigned long long currentOffset = 0;
-    size_t vpos=0, vsize = chunksVector.size();
-    for ( BinaryContainerChunk * i = &(chunksVector[vpos]) ; vpos<vsize ; vpos++ )
+    // Update every chunk, including after a zero-byte displacement.
+    for (BinaryContainerChunk &chunk : chunksVector)
     {
-        i->offset = currentOffset;
-        currentOffset = i->nextOffset();
+        chunk.offset = currentOffset;
+        currentOffset = chunk.nextOffset();
     }
 }
 

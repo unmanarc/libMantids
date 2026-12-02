@@ -578,16 +578,18 @@ std::pair<bool,uint64_t> B_Base::find(const void *needle,const size_t &needle_le
 std::pair<bool,uint64_t> B_Base::find(const std::list<std::string> &needles, std::string &needleFound, bool caseSensitive, const uint64_t &offset, const uint64_t &searchSpace)
 {
     needleFound = "";
+    std::pair<bool,uint64_t> first = std::make_pair(false,static_cast<uint64_t>(0));
     for (const std::string & needle : needles)
     {
         std::pair<bool,uint64_t> f;
-        if ((f=find(needle.c_str(),needle.size(),caseSensitive,offset,searchSpace)).first==true)
+        if ((f=find(needle.c_str(),needle.size(),caseSensitive,offset,searchSpace)).first && (!first.first || f.second < first.second))
         {
+            // Match the earliest delimiter in the input, regardless of list order.
             needleFound = needle;
-            return f;
+            first = f;
         }
     }
-    return std::make_pair(false,static_cast<uint64_t>(0));
+    return first;
 }
 
 uint64_t B_Base::size() const

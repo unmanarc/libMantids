@@ -1,6 +1,8 @@
 #include "common_content_chunked_subparser.h"
 #include <stdio.h>
 #include <string.h>
+#include <inttypes.h>
+#include <limits>
 
 using namespace Mantids::Protocols::HTTP;
 using namespace Mantids::Protocols::HTTP::Common;
@@ -27,19 +29,42 @@ Memory::Streams::StreamableObject::Status Content_Chunked_SubParser::write(const
     Memory::Streams::StreamableObject::Status cur;
     char strhex[32];
 
-    if (count+64<count) { cur.succeed=wrStat.succeed=setFailedWriteState(); return cur; }
-    snprintf(strhex,sizeof(strhex), pos == 0?"%X\r\n":"\r\n%X\r\n", (unsigned int)count);
+    // Empty writes are not terminal chunks; reserve the maximum position for EOF.
+    if (!count)
+    {
+        return cur;
+    }
+    if (pos == std::numeric_limits<uint64_t>::max() || count >= std::numeric_limits<uint64_t>::max() - pos)
+    {
+        cur.succeed = wrStat.succeed = setFailedWriteState();
+        return cur;
+    }
+    snprintf(strhex,sizeof(strhex), "%" PRIX64 "\r\n", static_cast<uint64_t>(count));
 
-    if (!(cur+=dst->writeString(strhex,wrStat)).succeed) { cur.succeed=wrStat.succeed=setFailedWriteState(); return cur; }
-    if (!(cur+=dst->writeFullStream(buf,count,wrStat)).succeed) { cur.succeed=wrStat.succeed=setFailedWriteState(); return cur; }
-
-    pos+=count;
-
+    if (!dst->writeString(strhex,wrStat).succeed ||
+            !dst->writeFullStream(buf,count,wrStat).succeed ||
+            !dst->writeString("\r\n",wrStat).succeed)
+    {
+        cur.succeed = wrStat.succeed = setFailedWriteState();
+        return cur;
+    }
+    pos += count;
+    // Report consumed input bytes, while wrStat tracks the encoded wire bytes.
+    cur.bytesWritten = count;
     return cur;
 }
 
 bool Content_Chunked_SubParser::endBuffer()
 {
+    if (pos == std::numeric_limits<uint64_t>::max())
+    {
+        return getFailedWriteState() == 0;
+    }
+    pos = std::numeric_limits<uint64_t>::max();
     Memory::Streams::StreamableObject::Status cur;
-    return (cur=dst->writeString(pos == 0? "0\r\n\r\n" : "\r\n0\r\n\r\n",cur)).succeed;
+    if (getFailedWriteState() || !dst->writeString("0\r\n\r\n",cur).succeed)
+    {
+        return setFailedWriteState();
+    }
+    return true;
 }

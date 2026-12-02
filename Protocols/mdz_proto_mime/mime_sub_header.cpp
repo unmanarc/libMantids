@@ -6,6 +6,7 @@
 
 #include <mdz_hlp_functions/random.h>
 #include <regex>
+#include <locale>
 
 using namespace boost;
 using namespace boost::algorithm;
@@ -20,12 +21,23 @@ MIME_Sub_Header::MIME_Sub_Header()
     setMaxOptionSize(8*KB_MULT); // 8K per option
     maxOptions = 32; // 32 Max options
     lastOpt = nullptr;
+    maxSubOptionCount = 16;
+    maxSubOptionSize = 8*KB_MULT;
     subParserName = "MIME_Sub_Header";
 }
 MIME_Sub_Header::~MIME_Sub_Header()
 {
+    clear();
+}
+
+void MIME_Sub_Header::clear()
+{
     for ( auto & i : headers )
+    {
         delete i.second;
+    }
+    headers.clear();
+    lastOpt = nullptr;
 }
 
 bool MIME_Sub_Header::stream(Memory::Streams::StreamableObject::Status & wrStat)
@@ -53,6 +65,10 @@ void MIME_Sub_Header::remove(const std::string &optionName)
 
     for (auto it = range.first; it != range.second; )
     {
+        if (lastOpt == it->second)
+        {
+            lastOpt = nullptr;
+        }
         delete it->second;
         it = headers.erase(it);
     }
@@ -67,17 +83,25 @@ void MIME_Sub_Header::replace(const std::string &optionName, const std::string &
 // TODO: sanitize inputs when client...
 bool MIME_Sub_Header::add(const std::string &optionName, const std::string &optionValue, int state)
 {
+    // Field names are ASCII tokens; CR/LF and NUL never belong in field values.
+    if (optionValue.find_first_of(std::string("\r\n\0", 3)) != std::string::npos ||
+            (state == 0 && (optionName.empty() || !boost::all(optionName,
+                boost::is_alnum(std::locale::classic()) || boost::is_any_of("!#$%&'*+-.^_`|~")))))
+    {
+        return false;
+    }
     MIME_HeaderOption * optP;
     if (state == 0)
     {
         optP = new MIME_HeaderOption;
-        if (headers.size()==maxOptions)
+        if (headers.size()>=maxOptions)
         {
             delete optP;
             return false; // Can't exceed.
         }
 
         optP->setOrigName(optionName);
+        optP->setMaxSubOptions(maxSubOptionCount);
         parseSubValues(optP,optionValue);
 
         if (!addHeaderOption(optP))
@@ -90,7 +114,7 @@ bool MIME_Sub_Header::add(const std::string &optionName, const std::string &opti
     else if (state == 1 && lastOpt)
     {
         optP = lastOpt;
-        parseSubValues(optP,optionValue);
+        parseSubValues(optP, optP->getOrigValue() + " " + boost::trim_copy(optionValue));
     }
     return true;
 }
@@ -156,6 +180,10 @@ void MIME_Sub_Header::setMaxOptions(const size_t &value)
 
 Memory::Streams::SubParser::ParseStatus MIME_Sub_Header::parse()
 {   
+    if (isStreamEnded())
+    {
+        return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    }
     if (!getParsedBuffer()->size())
     {
 #ifdef DEBUG
@@ -166,7 +194,23 @@ Memory::Streams::SubParser::ParseStatus MIME_Sub_Header::parse()
 #ifdef DEBUG
     printf("Parsing MIME header (line).\n");fflush(stdout);
 #endif
-    parseOptionValue(getParsedBuffer()->toString());
+    std::string line = getParsedBuffer()->toString();
+    if (line.front() == ' ' || line.front() == '\t')
+    {
+        // MIME permits continuation lines; unfold before interpreting the value.
+        if (!lastOpt || !add("", line, 1))
+        {
+            return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+        }
+    }
+    else
+    {
+        size_t colon = line.find(':');
+        if (colon == std::string::npos || !add(line.substr(0, colon), boost::trim_copy_if(line.substr(colon + 1), boost::is_any_of(" \t"))))
+        {
+            return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+        }
+    }
     return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
 }
 
@@ -292,12 +336,12 @@ void MIME_Sub_Header::parseOptionValue(std::string optionValue)
     }
     else
     {
-        size_t found=optionValue.find(": ");
+        size_t found=optionValue.find(":");
 
         if (found!=std::string::npos)
         {
             // We have parameters..
-            std::string optionValue2 = optionValue.c_str()+found+2;
+            std::string optionValue2 = boost::trim_copy_if(optionValue.substr(found+1), boost::is_any_of(" \t"));
             optionValue.resize(found);
             add(optionValue, optionValue2,0);
         }

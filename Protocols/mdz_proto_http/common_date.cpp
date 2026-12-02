@@ -29,63 +29,45 @@ void Date::setRawTime(const time_t &value)
 
 std::string Date::toString()
 {
-    char buffer[128];
-    struct tm timeinfo;
-
-    // Win32/Linux Compatible (not using localtime_r):
-    ptime t = from_time_t(rawTime);
-    timeinfo = to_tm(t);
-
-#ifndef _WIN32
-//    if (timeinfo.tm_zone)
-//        timeinfo.tm_hour+=timeinfo.tm_zone; // TODO: check when tm_zone is not zero
-    strftime (buffer,sizeof(buffer),"%a, %d %b %Y %T GMT",&timeinfo);
-#else
-    strftime (buffer,sizeof(buffer),"%a, %d %b %Y %H:%M:%S GMT",&timeinfo);
-#endif
-
-    return std::string(buffer);
+    // HTTP dates always use English names and GMT, independent of process locale.
+    std::ostringstream output;
+    output.imbue(std::locale(std::locale::classic(), new time_facet("%a, %d %b %Y %H:%M:%S GMT")));
+    output << from_time_t(rawTime);
+    return output.str();
 }
 
 bool Date::fromString(const std::string &fTime)
 {
-
-#ifndef _WIN32
-    struct tm timeinfo;
-    memset(&timeinfo,0, sizeof(tm));
-    if (strptime(fTime.c_str(), "%a, %d %b %Y %H:%M:%S %Z", &timeinfo) != NULL)
+    std::tm parsed = {};
+    std::istringstream input(fTime);
+    input.imbue(std::locale::classic());
+    input >> std::get_time(&parsed, "%a, %d %b %Y %H:%M:%S");
+    std::string zone;
+    input >> zone;
+    if (input.fail() || zone != "GMT")
     {
-        std::time_t tt = std::mktime(&timeinfo);
-        rawTime = tt;
-        return true;
-    }
-    else
-    {
-        rawTime=0;
+        rawTime = 0;
         return false;
     }
-#else
-    // win32 compatible version... (from c++11..)
-    std::tm t = {};
-    // C++11 Win32/Linux Compatible
-    std::istringstream ss(fTime);
-    //ss.imbue(std::locale("he_IL.utf8"));
-    ss >> std::get_time(&t, "%a, %d %b %Y %T %Z");
-    if (ss.fail())
+    input >> std::ws;
+    if (!input.eof())
     {
-        rawTime = time(nullptr);
+        rawTime = 0;
         return false;
     }
-    else
+    try
     {
-        rawTime = mktime ( &t );
+        // mktime interprets GMT fields in the local timezone; use UTC arithmetic.
+        ptime utc(boost::gregorian::date(parsed.tm_year + 1900, parsed.tm_mon + 1, parsed.tm_mday),
+                  hours(parsed.tm_hour) + minutes(parsed.tm_min) + seconds(parsed.tm_sec));
+        rawTime = static_cast<time_t>((utc - from_time_t(0)).total_seconds());
         return true;
     }
-#endif
-
-
-    // TODO: check this function (specially with different locales).
-    // TODO: check hour zones changes.
+    catch (const std::exception &)
+    {
+        rawTime = 0;
+        return false;
+    }
 }
 
 void Date::setCurrentTime()

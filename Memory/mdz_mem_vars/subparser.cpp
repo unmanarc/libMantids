@@ -230,11 +230,11 @@ std::pair<bool,uint64_t> SubParser::parseBySize(const void *buf, size_t count)
 {
     if (!count)
     {
-        // Abort current data.
+        // EOF cannot complete a fixed-size field whose bytes have not arrived.
         streamEnded = true;
-        setParseStatus(PARSE_STAT_GOTO_NEXT_SUBPARSER);
+        setParseStatus(PARSE_STAT_ERROR);
         unparsedBuffer.clear(); // Destroy the container data.
-        return std::make_pair(true,0);
+        return std::make_pair(false,static_cast<uint64_t>(0));
     }
 
     count = count>unparsedBuffer.getSizeLeft()?unparsedBuffer.getSizeLeft():count;

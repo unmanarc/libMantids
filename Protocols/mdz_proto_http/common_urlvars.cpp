@@ -76,16 +76,16 @@ bool URLVars::streamTo(Memory::Streams::StreamableObject *out, Memory::Streams::
 
 uint32_t URLVars::varCount(const std::string &varName)
 {
-    uint32_t i=0;
-    auto range = vars.equal_range(boost::to_upper_copy(varName));
-    for (auto iterator = range.first; iterator != range.second;) i++;
-    return i;
+    return static_cast<uint32_t>(vars.count(boost::to_upper_copy(varName)));
 }
 
 Memory::Streams::StreamableObject *URLVars::getValue(const std::string &varName)
 {
     auto range = vars.equal_range(boost::to_upper_copy(varName));
-    for (auto iterator = range.first; iterator != range.second;) return iterator->second;
+    if (range.first != range.second)
+    {
+        return range.first->second;
+    }
     return nullptr;
 }
 
@@ -93,7 +93,10 @@ std::list<Memory::Streams::StreamableObject *> URLVars::getValues(const std::str
 {
     std::list<Memory::Streams::StreamableObject *> r;
     auto range = vars.equal_range(boost::to_upper_copy(varName));
-    for (auto iterator = range.first; iterator != range.second;) r.push_back(iterator->second);
+    for (auto iterator = range.first; iterator != range.second; ++iterator)
+    {
+        r.push_back(iterator->second);
+    }
     return r;
 }
 

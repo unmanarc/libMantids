@@ -23,7 +23,8 @@ public:
         PROCMODE_CHUNK_DATA,
         PROCMODE_CHUNK_CRLF,
         PROCMODE_CONTENT_LENGTH,
-        PROCMODE_CONNECTION_CLOSE
+        PROCMODE_CONNECTION_CLOSE,
+        PROCMODE_CHUNK_TRAILERS
     };
 
     enum eTransmitionMode {

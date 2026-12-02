@@ -1,0 +1,6 @@
+add_executable(http_regressions http_regressions.cpp)
+set_target_properties(http_regressions PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+target_include_directories(http_regressions PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/.. ${CMAKE_SOURCE_DIR}/Memory ${CMAKE_SOURCE_DIR}/Helpers ${CMAKE_SOURCE_DIR}/Network)
+target_link_libraries(http_regressions mdz_proto_http mdz_net_sockets)
+add_test(NAME http_regressions COMMAND http_regressions)
+set_tests_properties(http_regressions PROPERTIES TIMEOUT 30)

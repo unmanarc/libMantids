@@ -1,4 +1,5 @@
 #include "common_version.h"
+#include <boost/lexical_cast.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string.hpp>
 
@@ -21,30 +22,17 @@ Version::Version()
 
 void Version::parseVersion(const std::string &version)
 {
-    vector<string> versionParts;
-    split(versionParts,version,is_any_of("/"),token_compress_on);
-
-    if (versionParts.size()!=2)
+    // HTTP-version has a case-sensitive name and one decimal digit per component.
+    versionMajor = 0;
+    versionMinor = 0;
+    if (version.size() != 8 || version.compare(0, 5, "HTTP/") != 0 || version[6] != '.' ||
+            version.substr(5, 1).find_first_not_of("0123456789") != string::npos ||
+            version.substr(7, 1).find_first_not_of("0123456789") != string::npos)
     {
-        versionMinor = 0;
-        versionMajor = 1;
+        return;
     }
-    else
-    {
-        vector<string> versionMinorMajor;
-        split(versionMinorMajor,versionParts[1],is_any_of("."),token_compress_on);
-
-        if (versionMinorMajor.size()!=2)
-        {
-            versionMajor = 1;
-            versionMinor = 0;
-        }
-        else
-        {
-            versionMajor = strtoul(versionMinorMajor[0].c_str(),nullptr,10);
-            versionMinor = strtoul(versionMinorMajor[1].c_str(),nullptr,10);
-        }
-    }
+    versionMajor = boost::lexical_cast<uint16_t>(version.substr(5, 1));
+    versionMinor = boost::lexical_cast<uint16_t>(version.substr(7, 1));
 }
 
 string Version::getHTTPVersionString()

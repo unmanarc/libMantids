@@ -28,11 +28,11 @@ std::string Cookies_ClientSide::toString() const
     bool first = true;
     for (auto & i : cookiesMap)
     {
-        if (first)
+        if (!first)
         {
             cookies+="; ";
-            first = false;
         }
+        first = false;
         cookies+=i.first;
         cookies+="=";
         cookies+=i.second;

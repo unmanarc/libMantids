@@ -59,8 +59,7 @@ std::string URLVar_SubParser::flushRetrievedContentAsString()
 Memory::Streams::SubParser::ParseStatus URLVar_SubParser::parse()
 {
     pData->clear();
-    if (!getParsedBuffer()->size())
-        return Memory::Streams::SubParser::PARSE_STAT_GET_MORE_DATA;
+    // Empty names and values still complete a field at a delimiter or EOF.
     Memory::Streams::StreamableObject::Status cur;
     Memory::Streams::Decoders::URL decUrl(pData);
     if (!(cur=getParsedBuffer()->streamTo(&decUrl,cur)).succeed)

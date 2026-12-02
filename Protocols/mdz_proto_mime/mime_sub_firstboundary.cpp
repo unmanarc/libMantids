@@ -4,7 +4,7 @@ using namespace Mantids;
 
 MIME_Sub_FirstBoundary::MIME_Sub_FirstBoundary()
 {
-    setParseMode(Memory::Streams::SubParser::PARSE_MODE_DELIMITER);
+    setParseMode(Memory::Streams::SubParser::PARSE_MODE_MULTIDELIMITER);
     setBoundary("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX");
     subParserName = "MIME_Sub_FirstBoundary";
 }
@@ -21,7 +21,8 @@ std::string MIME_Sub_FirstBoundary::getBoundary() const
 
 void MIME_Sub_FirstBoundary::setBoundary(const std::string &value)
 {
-    setParseDelimiter("--" + value + "\r\n");
+    // An empty multipart message begins directly with its closing boundary.
+    setParseMultiDelimiter({"--" + value + "\r\n", "--" + value + "--\r\n"});
     // Max 512 bytes of trash before the first boundary...
     setParseDataTargetSize(value.size()+512);
     boundary = value;
@@ -29,6 +30,10 @@ void MIME_Sub_FirstBoundary::setBoundary(const std::string &value)
 
 Memory::Streams::SubParser::ParseStatus MIME_Sub_FirstBoundary::parse()
 {
+    if (isStreamEnded())
+    {
+        return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    }
 #ifdef DEBUG
     printf("Initial Delimiter %s received on MIME First Boundary.\n", boundary.c_str());fflush(stdout);
 #endif

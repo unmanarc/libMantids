@@ -55,7 +55,7 @@ bool MIME_Message::streamTo(Memory::Streams::StreamableObject *out, Memory::Stre
         i->getHeader()->initElemParser(out,true);
         if (!i->stream(wrStat))
             return false;
-        if (!(cur+=out->writeString("--" + multiPartBoundary, wrStat)).succeed) return false;
+        // MIME_Sub_Content::stream already wrote the following boundary marker.
     }
     if (!(cur+=out->writeString("--\r\n", wrStat)).succeed)
         return false;
@@ -193,6 +193,11 @@ bool MIME_Message::changeToNextParser()
     {
     case MP_STATE_FIRST_BOUNDARY:
     {
+        if (subFirstBoundary.getDelimiterFound() == "--" + multiPartBoundary + "--\r\n")
+        {
+            currentParser = nullptr;
+            break;
+        }
         // FIRST_BOUNDARY IS READY
         currentState = MP_STATE_HEADERS;
         currentParser = currentPart->getHeader();
@@ -277,9 +282,10 @@ MIME_PartMessage *MIME_Message::getFirstMessageByName(const std::string &varName
 bool MIME_Message::addStringVar(const std::string &varName, const std::string &varValue)
 {
     // TODO: check max size?
-    if (    currentPart->getHeader()->add("Content-Disposition", "form-data") &&
-            currentPart->getHeader()->add("name", varName)
-            )
+    std::string quotedName = varName;
+    boost::replace_all(quotedName, "\\", "\\\\");
+    boost::replace_all(quotedName, "\"", "\\\"");
+    if (currentPart->getHeader()->add("Content-Disposition", "form-data; name=\"" + quotedName + "\""))
     {
         auto * fContainer = new Memory::Containers::B_Chunks;
         fContainer->append(varValue.c_str(),varValue.size());
@@ -302,9 +308,10 @@ bool MIME_Message::addReferecedFileVar(const std::string &varName, const std::st
         return false;
     }
 
-    if (    currentPart->getHeader()->add("Content-Disposition", "form-data") &&
-            currentPart->getHeader()->add("name", varName)
-            )
+    std::string quotedName = varName;
+    boost::replace_all(quotedName, "\\", "\\\\");
+    boost::replace_all(quotedName, "\"", "\\\"");
+    if (currentPart->getHeader()->add("Content-Disposition", "form-data; name=\"" + quotedName + "\""))
     {
         currentPart->getContent()->replaceContentContainer(fContainer);
         addMultiPartMessage(currentPart);
@@ -338,6 +345,11 @@ void MIME_Message::setMultiPartBoundary(const std::string &value)
     multiPartBoundary = value;
 
     subFirstBoundary.setBoundary(multiPartBoundary);
+
+    for (MIME_PartMessage *part : allParts)
+    {
+        part->getContent()->setBoundary(multiPartBoundary);
+    }
 
     if (currentPart)
         currentPart->getContent()->setBoundary(multiPartBoundary);

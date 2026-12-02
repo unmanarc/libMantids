@@ -57,6 +57,8 @@ StreamableObject::Status URL::write(const void *buf, const size_t &count, Status
             pos++;
         }
     }
+    // writeFullStream advances through input using this count, not the encoded size.
+    cur.bytesWritten = pos;
     return cur;
 }
 

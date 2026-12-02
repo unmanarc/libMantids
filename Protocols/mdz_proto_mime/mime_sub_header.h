@@ -80,6 +80,9 @@ public:
     MIME_Sub_Header();
     ~MIME_Sub_Header() override;
 
+    /** @brief Remove all fields before parsing another header section. */
+    void clear();
+
     bool stream(Memory::Streams::StreamableObject::Status &wrStat) override;
 
     /**

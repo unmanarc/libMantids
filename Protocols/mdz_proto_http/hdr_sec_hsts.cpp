@@ -71,8 +71,8 @@ std::string HSTS::toValue()
     {
         string r = "";
 
-        if (maxAge)
-            r+= "; max-age=" + std::to_string(maxAge);
+        // A zero max-age explicitly removes an existing HSTS policy.
+        r+= "; max-age=" + std::to_string(maxAge);
         if (includeSubDomains)
             r+= "; includeSubDomains";
         if (preload)
@@ -103,7 +103,9 @@ bool HSTS::fromValue(const std::string &sValue)
             else if (iequals(parts[i],"includeSubDomains"))
                 includeSubDomains = true;
             else if (istarts_with(parts[i],"max-age="))
-                maxAge = strtoul(parts[i].substr(0).c_str(),nullptr,10);
+            {
+                maxAge = strtoul(parts[i].substr(8).c_str(),nullptr,10);
+            }
         }
     }
     return true;

@@ -1,4 +1,5 @@
 #include "req_requestline.h"
+#include "common_framing.h"
 
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string.hpp>
@@ -6,6 +7,8 @@
 
 #include <vector>
 #include <string>
+#include <locale>
+#include <algorithm>
 
 using namespace std;
 using namespace boost;
@@ -17,6 +20,7 @@ using namespace Mantids;
 RequestLine::RequestLine()
 {
     requestMethod = "GET"; // Default Method.
+    requestURI = "/";
 
     setParseMode(Memory::Streams::SubParser::PARSE_MODE_DELIMITER);
     setParseDelimiter("\r\n");
@@ -28,12 +32,23 @@ RequestLine::RequestLine()
 bool RequestLine::stream(Memory::Streams::StreamableObject::Status & wrStat)
 {
     Memory::Streams::StreamableObject::Status cur;
+    // Reject control characters before writing any part of the request line.
+    if (requestMethod.empty() || requestURI.empty() ||
+            !boost::all(requestMethod, boost::is_alnum(std::locale::classic()) || boost::is_any_of("!#$%&'*+-.^_`|~")) ||
+            std::any_of(requestURI.begin(), requestURI.end(), boost::is_cntrl(std::locale::classic()) || boost::is_space(std::locale::classic())))
+    {
+        return false;
+    }
     // Act as a client. Send data from here.
     if (!(cur+=upStream->writeString(requestMethod + " " + requestURI, wrStat )).succeed) return false;
     if (!getVars.isEmpty())
     {
-        if (!(cur+=upStream->writeString("?",wrStat)).succeed) return false;
-        if (!getVars.streamTo(upStream,wrStat)) return false;
+        if (!(cur+=upStream->writeString(requestURI.find('?') == std::string::npos ? "?" : "&",wrStat)).succeed) return false;
+        Common::Framing::Writer writer(upStream);
+        if (!getVars.streamTo(&writer,wrStat))
+        {
+            return false;
+        }
     }
     if (!(cur+=upStream->writeString(" " + httpVersion.getHTTPVersionString() + string("\r\n"), wrStat )).succeed) return false;
     return true;
@@ -47,13 +62,22 @@ Memory::Streams::SubParser::ParseStatus RequestLine::parse()
     split(requestParts,clientRequest,is_any_of("\t "),token_compress_on);
 
     // We need almost 2 parameters.
-    if (requestParts.size()<2) return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    if (isStreamEnded() || requestParts.size() < 2 || requestParts.size() > 3 ||
+            requestParts[0].empty() || requestParts[1].empty() ||
+            !boost::all(requestParts[0], boost::is_alnum(std::locale::classic()) || boost::is_any_of("!#$%&'*+-.^_`|~")))
+    {
+        return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    }
 
     requestMethod = boost::to_upper_copy(requestParts[0]);
     requestURI = requestParts[1];
     httpVersion.parseVersion(requestParts.size()>2?requestParts[2]:"HTTP/1.0");
 
     parseURI();
+    if (std::any_of(requestURI.begin(), requestURI.end(), boost::is_cntrl(std::locale::classic())) || getVars.getFailedWriteState())
+    {
+        return Memory::Streams::SubParser::PARSE_STAT_ERROR;
+    }
 
     return Memory::Streams::SubParser::PARSE_STAT_GOTO_NEXT_SUBPARSER;
 }
@@ -75,6 +99,8 @@ void RequestLine::parseURI()
     }
 
     // Decode URI (maybe it's url encoded)...
+    // A literal plus is a space only in form data, never in the URI path.
+    boost::replace_all(requestURI, "+", "%2B");
     requestURI = Memory::Streams::Decoders::URL::decodeURLStr(requestURI);
 }
 

@@ -1,6 +1,7 @@
 #include "httpv1_server.h"
 
 #include "hdr_cookie.h"
+#include "common_framing.h"
 
 #include <vector>
 #include <stdexcept>
@@ -33,6 +34,7 @@ using namespace Mantids;
 HTTPv1_Server::HTTPv1_Server(Memory::Streams::StreamableObject *sobject) : HTTPv1_Base(false, sobject)
 {
     badAnswer = false;
+    isSecure = false;
 
     // All request will have no-cache activated.... (unless it's a real file and it's not overwritten)
     serverResponse.cacheControl.setOptionNoCache(true);
@@ -158,6 +160,10 @@ bool HTTPv1_Server::getLocalFilePathFromURI2(string sServerDir, sLocalRequestedF
         throw std::runtime_error( std::string(__func__) + std::string(" Should be called with info object... Aborting...") );
 
     info->reset();
+    if (clientRequest.getURI().find('\0') != string::npos)
+    {
+        return false;
+    }
 
     {
         char *cServerDir;
@@ -209,7 +215,10 @@ bool HTTPv1_Server::getLocalFilePathFromURI2(string sServerDir, sLocalRequestedF
             free(cFullPath);
 
             // Check file properties...
-            stat(sFullComputedPath.c_str(), &stats);
+            if (stat(sFullComputedPath.c_str(), &stats) != 0)
+            {
+                return false;
+            }
 
             // Put a slash at the end of the computed dir resource (when dir)...
             if ((info->isDir = S_ISDIR(stats.st_mode)) == true)
@@ -331,6 +340,11 @@ bool HTTPv1_Server::getLocalFilePathFromURI0NE(const std::string & uri, std::str
         throw std::runtime_error( std::string(__func__) + std::string(" Should be called with info object... Aborting...") );
 
     info->reset();
+    if (uri.find('\0') != string::npos)
+    {
+        return false;
+    }
+
 
     {
         char *cServerDir;
@@ -346,24 +360,65 @@ bool HTTPv1_Server::getLocalFilePathFromURI0NE(const std::string & uri, std::str
         free(cServerDir);
     }
 
-    // Compute the requested path:
-    string sFullRequestedPath =    sServerDir           // Put the current server dir...
-            + (uri.empty()?"":uri.substr(1)) // Put the Request URI (without the first character / slash)
-            ; // Append option...
-
-    // Compute the full requested path:
-    std::string sFullComputedRealPath;
+    // Resolve existing components and preserve the full nonexistent suffix.
+    // realpath's output buffer is unspecified on failure on several platforms.
+    std::string sFullComputedRealPath = sServerDir;
+    if (sFullComputedRealPath.size() > 1)
     {
-        char cRealPath[PATH_MAX+2];
-        errno = 0;
-        realpath(sFullRequestedPath.c_str(), cRealPath);
-        if ( errno == ENOENT )
+        sFullComputedRealPath.resize(sFullComputedRealPath.size() - 1);
+    }
+    vector<string> components;
+    split(components, uri.empty() ? "" : uri.substr(1), is_any_of(SLASH), token_compress_on);
+    for (const string &component : components)
+    {
+        if (component.empty() || component == ".")
         {
-            // Non-Existant File.
-            sFullComputedRealPath = cRealPath;
+            continue;
+        }
+        if (component == "..")
+        {
+            size_t slash = sFullComputedRealPath.find_last_of(SLASHB);
+            if (slash == string::npos)
+            {
+                return false;
+            }
+#ifdef _WIN32
+            if (slash == 2 && sFullComputedRealPath[1] == ':')
+            {
+                ++slash;
+            }
+#endif
+            sFullComputedRealPath.resize(slash == 0 ? 1 : slash);
+            continue;
+        }
+        string candidate = sFullComputedRealPath + (sFullComputedRealPath.back() == SLASHB ? "" : SLASH) + component;
+        char *resolved = realpath(candidate.c_str(), nullptr);
+        if (resolved)
+        {
+            sFullComputedRealPath = resolved;
+            free(resolved);
         }
         else
-            return false;
+        {
+            if (errno != ENOENT)
+            {
+                return false;
+            }
+#ifndef _WIN32
+            struct stat linkInfo;
+            if (lstat(candidate.c_str(), &linkInfo) == 0)
+            {
+                // A dangling symlink can redirect file creation outside the root.
+                return false;
+            }
+#endif
+            sFullComputedRealPath = candidate;
+        }
+    }
+    struct stat existing;
+    if (stat(sFullComputedRealPath.c_str(), &existing) == 0 || errno != ENOENT)
+    {
+        return false;
     }
 
     // Check for transversal access hacking attempts...
@@ -386,6 +441,11 @@ bool HTTPv1_Server::getLocalFilePathFromURI0E(const std::string &uri, std::strin
         throw std::runtime_error( std::string(__func__) + std::string(" Should be called with info object... Aborting...") );
 
     info->reset();
+    if (uri.find('\0') != string::npos)
+    {
+        return false;
+    }
+
 
     {
         char *cServerDir;
@@ -417,7 +477,10 @@ bool HTTPv1_Server::getLocalFilePathFromURI0E(const std::string &uri, std::strin
             sFullComputedRealPath = cRealPath;
 
             // Check file properties...
-            stat(sFullComputedRealPath.c_str(), &stats);
+            if (stat(sFullComputedRealPath.c_str(), &stats) != 0)
+            {
+                return false;
+            }
             // Put a slash at the end of the computed dir resource (when dir)...
             if ((info->isDir = S_ISDIR(stats.st_mode)) == true)
                 sFullComputedRealPath += (sFullComputedRealPath.back() == SLASHB ? "" : std::string(SLASH));
@@ -491,7 +554,7 @@ bool HTTPv1_Server::changeToNextParserOnClientHeaders()
         split(authParts,f1,is_any_of(" "),token_compress_on);
         if (authParts.size()==2)
         {
-            if (authParts[0] == "Basic")
+            if (iequals(authParts[0], "Basic"))
             {
                 auto bp = Helpers::Encoders::fromBase64(authParts[1]);
                 std::string::size_type pos = bp.find(':', 0);
@@ -510,60 +573,79 @@ bool HTTPv1_Server::changeToNextParserOnClientHeaders()
     if (clientRequest.headers.exist("User-Agent"))
         clientRequest.userAgent = clientRequest.headers.getOptionRawStringByName("User-Agent");
 
-    // PARSE CONTENT TYPE/LENGHT OPTIONS
     if (badAnswer)
-        return answer(ansBytes);
-    else
     {
-        uint64_t contentLength = clientRequest.headers.getOptionAsUINT64("Content-Length");
-        string contentType = clientRequest.headers.getOptionValueStringByName("Content-Type");
-        /////////////////////////////////////////////////////////////////////////////////////
-        // Content-Length...
-        if (contentLength)
+        return answer(ansBytes);
+    }
+
+    uint64_t contentLength;
+    bool chunked = clientRequest.headers.exist("Transfer-Encoding");
+    // Ambiguous or unsupported framing must never reach application code.
+    if (!Common::Framing::parseContentLength(clientRequest.headers, contentLength) ||
+            (chunked && clientRequest.headers.exist("Content-Length")))
+    {
+        badAnswer = true;
+        serverResponse.status.setRetCode(HTTP::Status::S_400_BAD_REQUEST);
+        return answer(ansBytes);
+    }
+    if (chunked && !Common::Framing::isChunked(clientRequest.headers))
+    {
+        badAnswer = true;
+        serverResponse.status.setRetCode(HTTP::Status::S_501_NOT_IMPLEMENTED);
+        return answer(ansBytes);
+    }
+    if (chunked)
+    {
+        clientRequest.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CHUNKS);
+    }
+    else if (contentLength)
+    {
+        clientRequest.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONTENT_LENGTH);
+        if (!clientRequest.content.setContentLenSize(contentLength))
         {
-            // Content length defined.
-            clientRequest.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONTENT_LENGTH);
-            if (!clientRequest.content.setContentLenSize(contentLength))
+            badAnswer = true;
+            serverResponse.status.setRetCode(HTTP::Status::S_413_PAYLOAD_TOO_LARGE);
+            return answer(ansBytes);
+        }
+    }
+
+    if (contentLength || chunked)
+    {
+        string contentType = clientRequest.headers.getOptionValueStringByName("Content-Type");
+        if (iequals(contentType,"multipart/form-data"))
+        {
+            std::string boundary = clientRequest.headers.getOptionByName("Content-Type")->getSubVar("boundary");
+            if (boundary.empty())
             {
-                // Error setting this content length size. (automatic answer)
                 badAnswer = true;
-                serverResponse.status.setRetCode(HTTP::Status::S_413_PAYLOAD_TOO_LARGE);
+                serverResponse.status.setRetCode(HTTP::Status::S_400_BAD_REQUEST);
                 return answer(ansBytes);
             }
-            /////////////////////////////////////////////////////////////////////////////////////
-            // Content-Type... (only if length is designated)
-            if ( icontains(contentType,"multipart/form-data") )
-            {
-                clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_MIME);
-                clientRequest.content.getMultiPartVars()->setMultiPartBoundary(clientRequest.headers.getOptionByName("Content-Type")->getSubVar("boundary"));
-            }
-            else if ( icontains(contentType,"application/x-www-form-urlencoded") )
-            {
-                clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_URL);
-            }
-            else
-                clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_BIN);
-            /////////////////////////////////////////////////////////////////////////////////////
+            clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_MIME);
+            clientRequest.content.getMultiPartVars()->setMultiPartBoundary(boundary);
         }
-
-        // Process the client header options
-        if (!badAnswer)
+        else if (iequals(contentType,"application/x-www-form-urlencoded"))
         {
-            fillRequestDataStruct();
-
-            if (!procHTTPClientHeaders())
-                currentParser = nullptr; // Don't continue with parsing (close the connection)
-            else
-            {
-                // OK, we are ready.
-                if (contentLength) currentParser = &clientRequest.content;
-                else
-                {
-                    // Answer here:
-                    return answer(ansBytes);
-                }
-            }
+            clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_URL);
         }
+        else
+        {
+            clientRequest.content.setContainerType(Common::Content::CONTENT_TYPE_BIN);
+        }
+    }
+
+    fillRequestDataStruct();
+    if (!procHTTPClientHeaders())
+    {
+        currentParser = nullptr;
+    }
+    else if (contentLength || chunked)
+    {
+        currentParser = &clientRequest.content;
+    }
+    else
+    {
+        return answer(ansBytes);
     }
     return true;
 }
@@ -592,22 +674,38 @@ bool HTTPv1_Server::changeToNextParserOnClientContentData()
 
 bool HTTPv1_Server::streamServerHeaders(Memory::Streams::StreamableObject::Status &wrStat)
 {
-    // Act as a server. Send data from here.
-    uint64_t strsize;
+    uint64_t strsize = serverResponse.content.getStreamSize();
+    unsigned short code = serverResponse.status.getRetCode();
+    // This parser handles one exchange per connection.
+    serverResponse.headers.replace("Connection", "Close");
+    serverResponse.headers.remove("Transfer-Encoding");
+    serverResponse.headers.remove("Content-Length");
 
-    if ((strsize=serverResponse.content.getStreamSize()) == std::numeric_limits<uint64_t>::max())
+    if ((code >= 100 && code < 200) || code == 204 ||
+            (clientRequest.requestLine.getRequestMethod() == "CONNECT" && code >= 200 && code < 300))
     {
-        // TODO: connection keep alive.
-        serverResponse.headers.add("Connection", "Close");
-        serverResponse.headers.remove("Content-Length");
-        /////////////////////
-        if (serverResponse.content.getTransmitionMode() == Common::Content::TRANSMIT_MODE_CHUNKS)
-            serverResponse.headers.replace("Transfer-Encoding", "Chunked");
+        // These responses prohibit message framing fields and a body.
+    }
+    else if (code == 205)
+    {
+        serverResponse.headers.replace("Content-Length", "0");
+    }
+    else if (serverResponse.content.getTransmitionMode() == Common::Content::TRANSMIT_MODE_CHUNKS &&
+             serverResponse.status.getHttpVersion()->getVersionMinor() >= 1)
+    {
+        serverResponse.headers.replace("Transfer-Encoding", "Chunked");
     }
     else
     {
-        serverResponse.headers.remove("Connection");
-        serverResponse.headers.replace("Content-Length", std::to_string(strsize));
+        // HTTP/1.0 has no chunked transfer coding.
+        if (serverResponse.content.getTransmitionMode() == Common::Content::TRANSMIT_MODE_CHUNKS)
+        {
+            serverResponse.content.setTransmitionMode(Common::Content::TRANSMIT_MODE_CONNECTION_CLOSE);
+        }
+        if (strsize != std::numeric_limits<uint64_t>::max() && code != 304)
+        {
+            serverResponse.headers.replace("Content-Length", std::to_string(strsize));
+        }
     }
 
     HTTP::Common::Date currentDate;
@@ -680,22 +778,50 @@ void HTTPv1_Server::prepareServerVersionOnOptions()
 
 void HTTPv1_Server::parseHostOptions()
 {
-    string hostVal = clientRequest.headers.getOptionValueStringByName("HOST");
-    if (!hostVal.empty())
+    std::list<MIME::MIME_HeaderOption *> hosts = clientRequest.headers.getOptionsByName("Host");
+    clientRequest.virtualHost.clear();
+    clientRequest.virtualPort = isSecure ? 443 : 80;
+    if (hosts.empty())
     {
-        clientRequest.virtualPort = 80;
-        vector<string> hostParts;
-        split(hostParts,hostVal,is_any_of(":"),token_compress_on);
-        if (hostParts.size()==1)
+        return;
+    }
+    string hostVal = trim_copy_if(hosts.front()->getOrigValue(), is_any_of(" \t"));
+    size_t portPosition = string::npos;
+    bool valid = hosts.size() == 1 && !hostVal.empty() && hostVal.find_first_of(" \t/?#@,;") == string::npos;
+    if (valid && hostVal.front() == '[')
+    {
+        // Keep brackets so virtualHost remains suitable for an HTTP authority.
+        size_t closing = hostVal.find(']');
+        valid = closing != string::npos && closing > 1;
+        if (valid && closing + 1 < hostVal.size())
         {
-            clientRequest.virtualHost = hostParts[0];
-        }
-        else if (hostParts.size()>1)
-        {
-            clientRequest.virtualHost = hostParts[0];
-            clientRequest.virtualPort = (uint16_t)strtoul(hostParts[1].c_str(),nullptr,10);
+            valid = hostVal[closing + 1] == ':';
+            portPosition = closing + 1;
         }
     }
+    else if (valid)
+    {
+        portPosition = hostVal.find(':');
+        valid = hostVal.find_first_of("[]") == string::npos &&
+                (portPosition == string::npos || hostVal.find(':', portPosition + 1) == string::npos);
+    }
+    if (valid && portPosition != string::npos)
+    {
+        uint64_t port;
+        valid = portPosition > 0 && Common::Framing::parseUnsigned(hostVal.substr(portPosition + 1), port) && port <= 65535;
+        if (valid)
+        {
+            clientRequest.virtualPort = static_cast<uint16_t>(port);
+            hostVal.resize(portPosition);
+        }
+    }
+    if (!valid)
+    {
+        badAnswer = true;
+        serverResponse.status.setRetCode(HTTP::Status::S_400_BAD_REQUEST);
+        return;
+    }
+    clientRequest.virtualHost = hostVal;
 }
 
 bool HTTPv1_Server::answer(Memory::Streams::StreamableObject::Status &wrStat)
@@ -718,7 +844,11 @@ bool HTTPv1_Server::answer(Memory::Streams::StreamableObject::Status &wrStat)
         return false;
     if (!streamServerHeaders(wrStat))
         return false;
-    if (!serverResponse.content.stream(wrStat))
+    unsigned short code = serverResponse.status.getRetCode();
+    bool bodyAllowed = clientRequest.requestLine.getRequestMethod() != "HEAD" &&
+            !(code >= 100 && code < 200) && code != 204 && code != 205 && code != 304 &&
+            !(clientRequest.requestLine.getRequestMethod() == "CONNECT" && code >= 200 && code < 300);
+    if (bodyAllowed && !serverResponse.content.stream(wrStat))
     {
         serverResponse.content.preemptiveDestroyStreamableObj();
         return false;
