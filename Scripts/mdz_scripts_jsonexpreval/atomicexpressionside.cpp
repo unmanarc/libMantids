@@ -1,5 +1,6 @@
 #include "atomicexpressionside.h"
 #include <boost/algorithm/string.hpp>
+#include <boost/lexical_cast.hpp>
 #include <json/value.h>
 
 using namespace Mantids::Scripts::Expressions;
@@ -15,18 +16,44 @@ AtomicExpressionSide::AtomicExpressionSide(vector<string> *staticTexts)
 
 AtomicExpressionSide::~AtomicExpressionSide()
 {
-    if (regexp) delete regexp;
+    delete regexp;
 }
 
 bool AtomicExpressionSide::calcMode()
 {
-    if (expr.empty()) mode=EXPR_MODE_NULL;
-    else if ( expr.at(0)=='$') mode=EXPR_MODE_JSONPATH;
-    else if ( expr.find_first_not_of("0123456789") == string::npos ) mode=EXPR_MODE_NUMERIC;
-    else if ( boost::starts_with(expr,"_STATIC_") && staticTexts->size() > strtoul(expr.substr(8).c_str(),nullptr,10))
+    mode=EXPR_MODE_UNDEFINED;
+    if (expr.empty())
     {
+        mode=EXPR_MODE_NULL;
+    }
+    else if (expr.at(0)=='$')
+    {
+        mode=EXPR_MODE_JSONPATH;
+    }
+    else if (expr.find_first_not_of("0123456789") == string::npos)
+    {
+        mode=EXPR_MODE_NUMERIC;
+    }
+    else if (boost::starts_with(expr,"_STATIC_") && staticTexts)
+    {
+        std::string index = expr.substr(8);
+        if (index.empty() || index.find_first_not_of("0123456789") != string::npos)
+        {
+            return false;
+        }
+        try
+        {
+            staticIndex = boost::lexical_cast<uint32_t>(index);
+        }
+        catch (const boost::bad_lexical_cast &)
+        {
+            return false;
+        }
+        if (staticIndex >= staticTexts->size())
+        {
+            return false;
+        }
         mode=EXPR_MODE_STATIC_STRING;
-        staticIndex = strtoul(expr.substr(8).c_str(),nullptr,10);
     }
     else
     {
@@ -43,6 +70,9 @@ string AtomicExpressionSide::getExpr() const
 
 void AtomicExpressionSide::setExpr(const string &value)
 {
+    delete regexp;
+    regexp = nullptr;
+    mode = EXPR_MODE_UNDEFINED;
     expr = value;
     boost::trim(expr);
 }
@@ -57,25 +87,47 @@ set<string> AtomicExpressionSide::resolve(const json &v, bool resolveRegex, bool
         json result = path.resolve(v);
         set<string> res;
 
-        if (result.size() == 0 && !result.isNull())
+        if (!result.isNull() && !result.isArray() && !result.isObject())
         {
             res.insert( result.asString() );
         }
-        else
+        else if (result.isArray())
         {
-            for (size_t i=0; i<result.size();i++)
-                res.insert( result[static_cast<int>(i)].asString() );
+            for (Json::ArrayIndex i=0; i<result.size();i++)
+            {
+                const json & item = result[i];
+                // Only scalar array members have a string representation.
+                if (!item.isArray() && !item.isObject())
+                {
+                    res.insert(item.asString());
+                }
+            }
+        }
+        if (resolveRegex && !res.empty())
+        {
+            recompileRegex(*res.begin(), ignoreCase);
+        }
+        else if (resolveRegex)
+        {
+            delete regexp;
+            regexp = nullptr;
         }
         return res;
     }
     case EXPR_MODE_STATIC_STRING:
+        if (!staticTexts || staticIndex >= staticTexts->size())
+        {
+            return {};
+        }
         if (resolveRegex)
         {
-            recompileRegex((*staticTexts)[strtoul(expr.substr(8).c_str(),nullptr,10)], ignoreCase);
+            recompileRegex((*staticTexts)[staticIndex], ignoreCase);
             return {};
         }
         else
-            return { (*staticTexts)[strtoul(expr.substr(8).c_str(),nullptr,10)] };
+        {
+            return { (*staticTexts)[staticIndex] };
+        }
     case EXPR_MODE_NUMERIC:
         if (resolveRegex)
         {
@@ -83,7 +135,9 @@ set<string> AtomicExpressionSide::resolve(const json &v, bool resolveRegex, bool
             return {};
         }
         else
+        {
             return { expr };
+        }
     case EXPR_MODE_NULL:
     case EXPR_MODE_UNDEFINED:
     default:
@@ -98,7 +152,11 @@ std::regex *AtomicExpressionSide::getRegexp() const
 }
 void AtomicExpressionSide::setRegexp(std::regex *value)
 {
-    regexp = value;
+    if (regexp != value)
+    {
+        delete regexp;
+        regexp = value;
+    }
 }
 #else
 boost::regex *AtomicExpressionSide::getRegexp() const
@@ -107,7 +165,11 @@ boost::regex *AtomicExpressionSide::getRegexp() const
 }
 void AtomicExpressionSide::setRegexp(boost::regex *value)
 {
-    regexp = value;
+    if (regexp != value)
+    {
+        delete regexp;
+        regexp = value;
+    }
 }
 #endif
 
@@ -119,14 +181,22 @@ Mantids::Scripts::Expressions::AtomicExpressionSide::eExpressionSideMode AtomicE
 
 set<string> AtomicExpressionSide::recompileRegex(const string &r, bool ignoreCase)
 {
-    if (!regexp)
-    {
 #ifdef USE_STD_REGEX
-        regexp = new std::regex(r, ignoreCase ? (std::regex_constants::extended | std::regex_constants::icase) : std::regex_constants::extended);
+    std::regex_constants::syntax_option_type flags = ignoreCase ? (std::regex_constants::extended | std::regex_constants::icase) : std::regex_constants::extended;
 #else
-        regexp = new boost::regex(r.c_str(),
-                                  ignoreCase? (boost::regex::extended|boost::regex::icase) : (boost::regex::extended) );
+    boost::regex::flag_type flags = ignoreCase ? (boost::regex::extended | boost::regex::icase) : boost::regex::extended;
 #endif
+    // Keep literal patterns cached; JSON path patterns can change on every call.
+    if (regexp && mode != EXPR_MODE_JSONPATH && regexp->flags() == flags)
+    {
+        return {};
     }
+    delete regexp;
+    regexp = nullptr;
+#ifdef USE_STD_REGEX
+    regexp = new std::regex(r, flags);
+#else
+    regexp = new boost::regex(r, flags);
+#endif
     return {};
 }

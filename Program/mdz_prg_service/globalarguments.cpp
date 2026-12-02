@@ -6,6 +6,8 @@
 
 #include <set>
 #include <limits>
+#include <vector>
+#include <memory>
 
 #include <algorithm>
 #include <boost/algorithm/string/replace.hpp>
@@ -26,10 +28,35 @@ GlobalArguments::GlobalArguments()
     sDefaultHelpOption = "help";
 }
 
+GlobalArguments::~GlobalArguments()
+{
+    for (sProgCMDOpts * opt : getAllCMDOptions())
+    {
+        for (Var * value : opt->parsedOption)
+        {
+            delete value;
+        }
+        delete opt->defaultValueVar;
+        delete opt;
+    }
+}
+
 bool GlobalArguments::addCommandLineOption(const string &optGroup, char optChar, const string &optName, const string &description, const string &defaultValue, const Var::Type & varType, bool mandatory)
 {
-    if (getProgramOption(optChar)) return false;
-    if (getProgramOption(optName)) return false;
+    if ((!optChar && optName.empty()) || getProgramOption(optChar) || (!optName.empty() && getProgramOption(optName)))
+    {
+        return false;
+    }
+    if (!optChar && extraOptChars==std::numeric_limits<int>::max())
+    {
+        throw std::runtime_error("too many command line defined options.");
+    }
+
+    std::unique_ptr<Var> defaultVar(Var::makeAbstract(varType, defaultValue));
+    if (!defaultVar)
+    {
+        return false;
+    }
 
     sProgCMDOpts * opts = new sProgCMDOpts;
     opts->optChar = optChar?optChar:(extraOptChars++);
@@ -38,11 +65,7 @@ bool GlobalArguments::addCommandLineOption(const string &optGroup, char optChar,
     opts->description = description;
     opts->varType = varType;
     opts->mandatory = mandatory;
-
-    if(extraOptChars==std::numeric_limits<int>::max())
-    {
-        throw std::runtime_error("too many command line defined options.");
-    }
+    opts->defaultValueVar = defaultVar.release();
 
     cmdOptions[optGroup].push_back(opts);
 
@@ -86,11 +109,22 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
 {
     std::list<sProgCMDOpts *> cmdOptions  = getAllCMDOptions();
 
-    static string optString;
-    static struct option * longOpts = new option[cmdOptions.size()+1];
+    // Tables belong to this parse; option counts can differ between instances.
+    string optString;
+    std::vector<struct option> longOpts(cmdOptions.size()+1);
+#ifdef __GLIBC__
+    optind = 0;
+#else
+    optind = 1;
+#endif
     size_t iLongOptPos=0;
     for (sProgCMDOpts * optIter : cmdOptions)
     {
+        for (Var * value : optIter->parsedOption)
+        {
+            delete value;
+        }
+        optIter->parsedOption.clear();
         if (optIter->optChar && optIter->optChar < 256)
         {
             // Add option by using char
@@ -100,30 +134,26 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
             optString += string(val) + (optIter->varType==Var::TYPE_BOOL?"::":":");
         }
         // Put the long option
-        longOpts[iLongOptPos++] = {
-            optIter->name.c_str(), // Option variable
-            optIter->varType==Var::TYPE_BOOL?optional_argument:required_argument,  // With argument?
-            nullptr,
-            optIter->optChar
-        };
-        // Put the default values:
-        optIter->defaultValueVar = Var::makeAbstract(optIter->varType, optIter->defaultValue);
+        if (!optIter->name.empty())
+        {
+            longOpts[iLongOptPos++] = {
+                optIter->name.c_str(), // Option variable
+                optIter->varType==Var::TYPE_BOOL?optional_argument:required_argument,
+                nullptr,
+                optIter->optChar
+            };
+        }
     }
-    longOpts[cmdOptions.size()] = { nullptr       , no_argument      , nullptr, 0 };
+    longOpts[iLongOptPos] = { nullptr, no_argument, nullptr, 0 };
 
     std::set<sProgCMDOpts *> cmdOptionsFulfilled;
 
-    int longIndex;
-    int curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts, &longIndex);
+    int longIndex = 0;
+    int curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts.data(), &longIndex);
     while (curOptChar != -1)
     {
-        if (curOptChar == 0)
+        if (curOptChar == 0 || curOptChar == '?' || curOptChar == ':')
         {
-            if (longOpts[longIndex].val)
-                fprintf(stderr, "ERR: Argument -%c / --%s value not specified.\n", longOpts[longIndex].val, longOpts[longIndex].name );
-            else
-                fprintf(stderr, "ERR: Argument --%s value not specified.\n", longOpts[longIndex].name );
-
             return false;
         }
         else
@@ -131,7 +161,11 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
             sProgCMDOpts * optValue = getProgramOption(curOptChar);
             if (optValue)
             {
-                Var * absVar = Var::makeAbstract(optValue->varType, "");
+                std::unique_ptr<Var> absVar(Var::makeAbstract(optValue->varType, ""));
+                if (!absVar)
+                {
+                    return false;
+                }
 
                 if (( (optarg!=nullptr && !optarg[0]) || !optarg) && optValue->varType == Var::TYPE_BOOL)
                 {
@@ -139,22 +173,28 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
                 }
                 else if (optarg && !absVar->fromString(optarg))
                 {
-                    if (longOpts[longIndex].val && longOpts[longIndex].val<256)
-                        fprintf(stderr, "ERR: Argument -%c / --%s value not parsed correctly.\n", longOpts[longIndex].val, longOpts[longIndex].name );
+                    // getopt does not set longIndex when parsing a short option.
+                    if (optValue->optChar && optValue->optChar<256)
+                    {
+                        fprintf(stderr, "ERR: Argument -%c / --%s value not parsed correctly.\n", optValue->optChar, optValue->name.c_str());
+                    }
                     else
-                        fprintf(stderr, "ERR: Argument --%s value not parsed correctly.\n",  longOpts[longIndex].name );
+                    {
+                        fprintf(stderr, "ERR: Argument --%s value not parsed correctly.\n", optValue->name.c_str());
+                    }
                     return false;
                 }
 
-                optValue->parsedOption.push_back(absVar);
+                optValue->parsedOption.push_back(absVar.release());
                 cmdOptionsFulfilled.insert(optValue);
             }
             else
             {
                 fprintf(stderr, "Unknown Error: parsed option not wired.\n");
+                return false;
             }
         }
-        curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts, &longIndex);
+        curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts.data(), &longIndex);
     }
 
 
@@ -253,7 +293,7 @@ void GlobalArguments::printHelp()
 bool GlobalArguments::addStaticVariable(const string &name, Var *var)
 {
     Threads::Sync::Lock_RW lock(mutex_vars);
-    if (variables.find(name) == variables.end())
+    if (variables.find(name) != variables.end())
     {
         return false;
     }
@@ -345,15 +385,20 @@ std::string GlobalArguments::getCurrentProgramOptionsValuesAsBashLine(bool remov
             }
 
             if (removeInstall && (varNameToPrint == "install" || varNameToPrint == "reinstall" || varNameToPrint == "uninstall"))
+            {
                 continue;
+            }
+
+            // Short option values attach directly; long options use '='.
+            std::string optionPrefix = (v->name.empty()?"-":"--") + varNameToPrint + (v->name.empty()?"":"=");
 
             for ( auto & var : v->parsedOption )
             {
-                r += std::string(r.empty()?"":" ") + "--" + varNameToPrint + "='" + boost::replace_all_copy(var->toString(), "'" , "'\''") + "'";
+                r += std::string(r.empty()?"":" ") + optionPrefix + "'" + boost::replace_all_copy(var->toString(), "'" , "'\\''") + "'";
             }
             if (v->parsedOption.empty())
             {
-                r += std::string(r.empty()?"":" ") + "--" + varNameToPrint + "='" + boost::replace_all_copy(v->defaultValueVar->toString(), "'" , "'\''") + "'";
+                r += std::string(r.empty()?"":" ") + optionPrefix + "'" + boost::replace_all_copy(v->defaultValueVar->toString(), "'" , "'\\''") + "'";
             }
         }
     }
@@ -445,6 +490,10 @@ sProgCMDOpts * GlobalArguments::getProgramOption(int optChar)
 
 sProgCMDOpts * GlobalArguments::getProgramOption(const std::string &optName)
 {
+    if (optName.empty())
+    {
+        return nullptr;
+    }
     for ( auto & i : cmdOptions )
     {
         for ( sProgCMDOpts * v : i.second )

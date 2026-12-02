@@ -50,12 +50,11 @@ target_include_directories(${LIB_NAME} PUBLIC ${JSONCPP_INCLUDE_DIRS})
 target_link_libraries(${LIB_NAME} ${JSONCPP_LIBRARIES})
 
 ######################################
-# Set the C++ standard according to what is available.
+# Both regular expression backends support C++11.
+set_target_properties(${LIB_NAME} PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES)
 if (USE_STD_REGEX)
-    set(CMAKE_CXX_STANDARD 17)
-    add_definitions(-DUSE_STD_REGEX)  # Define a flag for the preprocessor
+    target_compile_definitions(${LIB_NAME} PUBLIC USE_STD_REGEX)
 else()
-    set(CMAKE_CXX_STANDARD 11)
     # Add Boost if required
 
     # Find Boost and ensure that regex is available

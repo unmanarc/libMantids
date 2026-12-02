@@ -30,6 +30,7 @@ public:
      * @param user User triggering the log
      * @param ip IP triggering the log
      * @param fmtLog Log details
+     * @param outSize Output buffer size including its terminator; zero skips the message.
      */
     void log(const std::string & module, const std::string & user, const std::string & ip, eLogLevels logSeverity, const uint32_t &outSize, const char* fmtLog,  ...);
     void log2(const std::string & module, const std::string & user, const std::string & ip, eLogLevels logSeverity, const char* fmtLog,  ...);

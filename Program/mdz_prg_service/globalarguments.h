@@ -38,6 +38,8 @@ class GlobalArguments : public Values::ProgramValues
 {
 public:
     GlobalArguments();
+    /** @brief Release owned option definitions and values; static variables remain caller-owned. */
+    ~GlobalArguments();
 
     // Program Options
     /**
@@ -136,6 +138,7 @@ public:
 #endif
 
 // INTERNAL FUNCTIONS:
+    /** @brief Parse a fresh set of arguments and reject unknown options or invalid values. */
     bool parseCommandLineOptions(int argc, char *argv[]);
 
 

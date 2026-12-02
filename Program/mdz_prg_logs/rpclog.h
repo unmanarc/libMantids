@@ -12,6 +12,7 @@ public:
     RPCLog(unsigned int _logMode = MODE_STANDARD);
     static std::string truncateSessionId(std::string sSessionId);
 
+    /** @brief Format a log message within outSize bytes including the terminator; zero skips it. */
     void logVA(eLogLevels logSeverity,const std::string & ip, const std::string & sessionId, const std::string & user,const std::string & domain, const std::string & module, const uint32_t &outSize, const char* fmtLog,  va_list args);
     void log(eLogLevels logSeverity,const std::string & ip, const std::string & sessionId, const std::string & user,const std::string & domain, const std::string & module, const uint32_t &outSize, const char* fmtLog,  ...);
 

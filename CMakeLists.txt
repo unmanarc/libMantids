@@ -19,8 +19,8 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++0x")
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wextra -pedantic -Weverything -Wno-c++98-compat -Wno-switch-default -Wno-padded -Wno-documentation -Wno-unused-macros -Wno-undef -Wno-unused-parameters -Wno-sign-conversion -Wno-unsafe-buffer-usage -Wdeprecated -Wconversion -Wshadow")
 
 option(BUILD_SHARED_LIBS "Enable building the library as a shared library instead of a static one." ON)
-# Create an option to toggle between C++11 and C++17 for regex handling
-option(USE_STD_REGEX "Use std::regex from C++17 if Boost regex is not available" OFF)
+# Both regex backends are available in C++11.
+option(USE_STD_REGEX "Use std::regex instead of Boost regex" OFF)
 
 ##############################################################################################################################
 
@@ -45,7 +45,7 @@ ADD_SUBDIRECTORY(Memory)
 ADD_SUBDIRECTORY(Database)
 ADD_SUBDIRECTORY(Network)
 ADD_SUBDIRECTORY(Protocols)
-if (LIBMANTIDS_BUILD_HTTP_TESTS OR LIBMANTIDS_BUILD_MEMORY_TESTS OR LIBMANTIDS_BUILD_DATABASE_TESTS OR LIBMANTIDS_BUILD_THREADS_TESTS OR LIBMANTIDS_BUILD_RPC_TESTS OR LIBMANTIDS_BUILD_HELPERS_TESTS)
+if (LIBMANTIDS_BUILD_HTTP_TESTS OR LIBMANTIDS_BUILD_MEMORY_TESTS OR LIBMANTIDS_BUILD_DATABASE_TESTS OR LIBMANTIDS_BUILD_THREADS_TESTS OR LIBMANTIDS_BUILD_RPC_TESTS OR LIBMANTIDS_BUILD_HELPERS_TESTS OR LIBMANTIDS_BUILD_PROGRAM_TESTS OR LIBMANTIDS_BUILD_SCRIPTS_TESTS)
     enable_testing()
 endif()
 ADD_SUBDIRECTORY(Auth)

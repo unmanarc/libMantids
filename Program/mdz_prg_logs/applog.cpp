@@ -40,7 +40,7 @@ void AppLog::printStandardLog( eLogLevels logSeverity,FILE *fp, string module, s
     user = Helpers::Encoders::toURL(user,Helpers::Encoders::ENC_QUOTEPRINT);
 
 
-    if (!usingAttributeName)
+    if (!usingAttributeName && printEmptyFields)
     {
         if (module.empty()) module="-";
         if (user.empty()) user="-";
@@ -123,6 +123,10 @@ void AppLog::printStandardLog( eLogLevels logSeverity,FILE *fp, string module, s
         }
         else
         {
+            if (usingAttributeName)
+            {
+                fprintf(fp, "LEVEL=");
+            }
             fprintf(fp, "%s", getAlignedValue(logLevelText,6).c_str());
             fprintf(fp, "%s", standardLogSeparator.c_str());
         }
@@ -139,9 +143,14 @@ void AppLog::printStandardLog( eLogLevels logSeverity,FILE *fp, string module, s
 
 void AppLog::log(const string &module, const string &user, const string &ip,eLogLevels logSeverity, const uint32_t & outSize, const char * fmtLog, ...)
 {
+    // No byte is available for a terminator when the requested size is zero.
+    if (outSize == 0)
+    {
+        return;
+    }
     std::unique_lock<std::mutex> lock(mt);
     char * buffer = new char [outSize];
-    if (!buffer) return;
+    buffer[0] = 0;
 
 
     // take arguments...
@@ -168,7 +177,7 @@ void AppLog::log(const string &module, const string &user, const string &ip,eLog
 void AppLog::log2(const string &module, const string &user, const string &ip, eLogLevels logSeverity, const char *fmtLog, ...)
 {
     std::unique_lock<std::mutex> lock(mt);
-    char buffer[8192];
+    char buffer[8192] = {};
 
     // take arguments...
     va_list args;
@@ -192,7 +201,7 @@ void AppLog::log2(const string &module, const string &user, const string &ip, eL
 void AppLog::log1(const string &module, const string &ip, eLogLevels logSeverity, const char *fmtLog, ...)
 {
     std::unique_lock<std::mutex> lock(mt);
-    char buffer[8192];
+    char buffer[8192] = {};
 
     // take arguments...
     va_list args;
@@ -217,7 +226,7 @@ void AppLog::log1(const string &module, const string &ip, eLogLevels logSeverity
 void AppLog::log0(const string &module, eLogLevels logSeverity, const char *fmtLog, ...)
 {
     std::unique_lock<std::mutex> lock(mt);
-    char buffer[8192];
+    char buffer[8192] = {};
 
     // TODO: filter arguments for ' and special chars...
 

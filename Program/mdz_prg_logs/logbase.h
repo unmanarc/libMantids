@@ -91,6 +91,7 @@ protected:
     bool isUsingSyslog();
     bool isUsingStandardLog();
 
+    /** @brief Print the current local date using storage private to this call. */
     void printDate(FILE *fp);
     void printColorBold(FILE *fp, const char * str);
     void printColorBlue(FILE *fp, const char * str);

@@ -19,6 +19,11 @@ AtomicExpression::AtomicExpression(std::vector<string> *staticTexts)
 
 bool AtomicExpression::compile(std::string expr)
 {
+    evalOperator = EVAL_OPERATOR_UNDEFINED;
+    negativeExpression = false;
+    ignoreCase = false;
+    left.setExpr("");
+    right.setExpr("");
     if (boost::starts_with(expr, "!"))
     {
         negativeExpression = true;
@@ -61,8 +66,13 @@ bool AtomicExpression::compile(std::string expr)
 
 bool AtomicExpression::evaluate(const json &values)
 {
-    std::set<std::string> lvalues = left.resolve(values, evalOperator == EVAL_OPERATOR_REGEXMATCH, ignoreCase);
-    std::set<std::string> rvalues = right.resolve(values, evalOperator == EVAL_OPERATOR_REGEXMATCH, ignoreCase);
+    if (evalOperator == EVAL_OPERATOR_UNDEFINED)
+    {
+        return false;
+    }
+    // The left operand is always input data, including for REGEX_MATCH.
+    std::set<std::string> lvalues = left.resolve(values, false, ignoreCase);
+    std::set<std::string> rvalues = right.resolve(values, false, ignoreCase);
 
     switch (evalOperator)
     {
@@ -104,13 +114,17 @@ bool AtomicExpression::evaluate(const json &values)
         for (const std::string &rvalue : rvalues)
         {
             if (!ignoreCase && lvalues.find(rvalue) != lvalues.end())
+            {
                 return calcNegative(true);
+            }
             else if (ignoreCase)
             {
                 for (const std::string &lvalue : lvalues)
                 {
                     if (boost::iequals(rvalue, lvalue))
+                    {
                         return calcNegative(true);
+                    }
                 }
             }
         }
@@ -134,24 +148,35 @@ bool AtomicExpression::evaluate(const json &values)
         }
         return calcNegative(false);
     case EVAL_OPERATOR_REGEXMATCH:
-#ifdef USE_STD_REGEX
-        std::smatch what;  // Para std::regex
-#else
-        boost::cmatch what;  // Para boost::regex
-#endif
-        // Regex, any of.
-        for (const std::string &lvalue : lvalues)
+        // JSON paths may supply multiple patterns or change between calls.
+        for (const std::string &rvalue : rvalues)
         {
+            try
+            {
+                right.recompileRegex(rvalue, ignoreCase);
+            }
 #ifdef USE_STD_REGEX
-            if (right.getRegexp() && std::regex_match(lvalue, what, *right.getRegexp()))  // std::regex_match
+            catch (const std::regex_error &)
 #else
-            if (right.getRegexp() && boost::regex_match(lvalue.c_str(), what, *right.getRegexp()))  // boost::regex_match
+            catch (const boost::regex_error &)
 #endif
             {
-                return calcNegative(true);  // Si la coincidencia es exitosa
+                // An invalid pattern cannot match an input value.
+                continue;
+            }
+            for (const std::string &lvalue : lvalues)
+            {
+#ifdef USE_STD_REGEX
+                if (std::regex_match(lvalue, *right.getRegexp()))
+#else
+                if (boost::regex_match(lvalue, *right.getRegexp()))
+#endif
+                {
+                    return calcNegative(true);
+                }
             }
         }
-        return calcNegative(false);  // Si ninguna coincidencia es exitosa
+        return calcNegative(false);
     }
     return calcNegative(false);
 }
@@ -159,42 +184,42 @@ bool AtomicExpression::evaluate(const json &values)
 bool AtomicExpression::calcNegative(bool r)
 {
     if (negativeExpression)
+    {
         return !r;
+    }
     return r;
 }
 
 bool AtomicExpression::substractExpressions(const std::string &regex, const eEvalOperator &op)
 {
 #ifdef USE_STD_REGEX
-    std::regex exOperatorEqual(regex); // Usamos std::regex
-    std::smatch whatDataDecomposed;    // Usamos std::smatch para los resultados
+    std::regex exOperatorEqual(regex);
+    std::smatch whatDataDecomposed;
 #else
-    boost::regex exOperatorEqual(regex);                                  // Usamos boost::regex
-    boost::match_results<std::string::const_iterator> whatDataDecomposed; // Resultados con boost
+    boost::regex exOperatorEqual(regex);
+    boost::match_results<std::string::const_iterator> whatDataDecomposed;
 #endif
 
-// Flags de búsqueda (boost::match_default o std::regex_constants::match_default)
+    // Use the selected backend's default search flags.
 #ifdef USE_STD_REGEX
     std::regex_constants::match_flag_type flags = std::regex_constants::match_default;
 #else
     boost::match_flag_type flags = boost::match_default;
 #endif
 
-    // Iteradores de inicio y fin de la expresión
+    // Match the complete operator and extract its operands.
     std::string::const_iterator start = expr.begin();
     std::string::const_iterator end = expr.end();
 
-// Bucle de búsqueda con regex_search
 #ifdef USE_STD_REGEX
     if (std::regex_search(start, end, whatDataDecomposed, exOperatorEqual, flags))
 #else
     if (boost::regex_search(start, end, whatDataDecomposed, exOperatorEqual, flags))
 #endif
     {
-        // Asignación de la expresión izquierda
         left.setExpr(std::string(whatDataDecomposed[1].first, whatDataDecomposed[1].second));
 
-        // Si no es un operador ISNULL, asignar la expresión derecha
+        // IS_NULL has no right operand.
         if (op != EVAL_OPERATOR_ISNULL)
         {
             right.setExpr(std::string(whatDataDecomposed[2].first, whatDataDecomposed[2].second));
@@ -204,16 +229,18 @@ bool AtomicExpression::substractExpressions(const std::string &regex, const eEva
             right.setExpr("");
         }
 
-        // Evaluar las expresiones izquierda y derecha
+        // Reject invalid operands before publishing the operator.
         if (!left.calcMode())
+        {
             return false;
+        }
         if (!right.calcMode())
+        {
             return false;
+        }
 
-        // Asignar el operador de evaluación
         evalOperator = op;
 
-        // Finalizamos el bucle ya que la expresión se procesó
         return true;
     }
 
@@ -223,4 +250,8 @@ bool AtomicExpression::substractExpressions(const std::string &regex, const eEva
 void AtomicExpression::setStaticTexts(std::vector<std::string> *value)
 {
     staticTexts = value;
+    left.staticTexts = value;
+    right.staticTexts = value;
+    left.setRegexp(nullptr);
+    right.setRegexp(nullptr);
 }

@@ -4,7 +4,7 @@
 #include "globalarguments.h"
 #include <unistd.h>
 
-static Mantids::Application::Arguments::GlobalArguments globalArgs;
+extern Mantids::Application::Arguments::GlobalArguments globalArgs;
 
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
@@ -54,6 +54,7 @@ virtual int _start(int argc, char *argv[], Mantids::Application::Arguments::Glob
 };
 }}
 
+/** @brief Initialize and run the application using the shared global arguments. */
 int StartApplication(int argc, char *argv[], Mantids::Application::Application * _app);
 
 #endif // APPLICATION_H

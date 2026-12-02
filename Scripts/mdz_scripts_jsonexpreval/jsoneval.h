@@ -21,7 +21,9 @@ public:
     JSONEval(const std::string & expr, std::vector<std::string> * staticTexts, bool negativeExpression);
     ~JSONEval();
 
+    /** @brief Replace the compiled expression; failed compilation disables evaluation. */
     bool compile( std::string expr );
+    /** @brief Evaluate the compiled expression, or return false when compilation failed. */
     bool evaluate( const json & values );
 
     std::string getLastCompilerError() const;
@@ -35,7 +37,7 @@ private:
     /**
      * @brief detectSubExpr Detect and replace sub expression
      * @param expr expression string (without quotes)
-     * @return -1 if failed, 0 if succeed, 1 if no more expressions
+     * @return Next scan position, expr.size() if finished, or expr.size()+1 on failure.
      */
     size_t detectSubExpr(std::string & expr, size_t start);
 

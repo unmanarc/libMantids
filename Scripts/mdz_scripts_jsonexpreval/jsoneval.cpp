@@ -23,12 +23,17 @@ JSONEval::JSONEval()
 JSONEval::~JSONEval()
 {
     for (const auto&i: subExpressions)
+    {
         delete i;
+    }
     for (const auto&i: atomExpressions)
     {
-        if (i.first) delete i.first;
+        delete i.first;
     }
-    if (staticTextsOwner) delete staticTexts;
+    if (staticTextsOwner)
+    {
+        delete staticTexts;
+    }
 }
 
 JSONEval::JSONEval(const std::string &expr)
@@ -49,6 +54,25 @@ JSONEval::JSONEval(const string &expr, std::vector<string> *_staticTexts, bool n
 
 bool JSONEval::compile(std::string expr)
 {
+    // A failed recompilation must never expose the previous or a partial tree.
+    isCompiled = false;
+    evalMode = EVAL_MODE_UNDEFINED;
+    lastError.clear();
+    for (const auto & i : subExpressions)
+    {
+        delete i;
+    }
+    subExpressions.clear();
+    for (const auto & i : atomExpressions)
+    {
+        delete i.first;
+    }
+    atomExpressions.clear();
+    if (staticTextsOwner)
+    {
+        staticTexts->clear();
+    }
+
     if (!staticTexts)
     {
         staticTextsOwner = true;
@@ -65,19 +89,14 @@ bool JSONEval::compile(std::string expr)
     std::string::const_iterator end = expr.end();
 
     // Loop through the matches
-    while (std::regex_search(start, end, whatStaticText, exStaticText)) {
-        uint64_t pos = staticTexts->size();
-        char _staticmsg[128];
-#ifdef _WIN32
-        snprintf(_staticmsg, sizeof(_staticmsg), "_STATIC_%llu", pos);
-#else
-        snprintf(_staticmsg, sizeof(_staticmsg), "_STATIC_%lu", pos);
-#endif \
-    // Store matched static text
+    while (std::regex_search(start, end, whatStaticText, exStaticText))
+    {
+        std::string staticReference = "_STATIC_" + std::to_string(staticTexts->size());
+        // Store the text before invalidating the match iterators.
         staticTexts->push_back(std::string(whatStaticText[1].first, whatStaticText[1].second));
 
         // Replace the matched part in the original string using boost::replace_all
-        boost::replace_all(expr, "\"" + std::string(whatStaticText[1].first, whatStaticText[1].second) + "\"", _staticmsg);
+        boost::replace_all(expr, "\"" + std::string(whatStaticText[1].first, whatStaticText[1].second) + "\"", staticReference);
 
         // Reset iterators after replacement to rescan the modified string
         start = expr.begin();  // Restart from the beginning of the string
@@ -118,7 +137,10 @@ bool JSONEval::compile(std::string expr)
 
     if (sePos == (expr.size()+1))
     {
-        lastError = "bad parenthesis balancing";
+        if (lastError.empty())
+        {
+            lastError = "bad parenthesis balancing";
+        }
         return false;
     }
 
@@ -180,11 +202,16 @@ bool JSONEval::compile(std::string expr)
     }
 
     lastError = "";
+    isCompiled = true;
     return true;
 }
 
 bool JSONEval::evaluate(const json &values)
 {
+    if (!isCompiled)
+    {
+        return false;
+    }
     switch (evalMode)
     {
     case EVAL_MODE_AND:
@@ -194,12 +221,16 @@ bool JSONEval::evaluate(const json &values)
             if (i.first)
             {
                 if (!i.first->evaluate(values))
+                {
                     return calcNegative(false); // Short circuit.
+                }
             }
             else
             {
                 if ( !subExpressions[i.second]->evaluate(values) )
+                {
                     return calcNegative(false); // Short circuit.
+                }
             }
         }
         return calcNegative(true);
@@ -211,12 +242,16 @@ bool JSONEval::evaluate(const json &values)
             if (i.first)
             {
                 if (i.first->evaluate(values))
+                {
                     return calcNegative(true); // Short circuit.
+                }
             }
             else
             {
                 if ( subExpressions[i.second]->evaluate(values) )
+                {
                     return calcNegative(true); // Short circuit.
+                }
             }
         }
         return calcNegative(false);
@@ -246,43 +281,42 @@ size_t JSONEval::detectSubExpr(string &expr, size_t start)
         }
         else if (expr.at(i) == ')')
         {
-            if (level == 0) return expr.size()+1;
+            if (level == 0)
+            {
+                return expr.size()+1;
+            }
             level--;
             if (level==0 && inSubExpr)
             {
                 /////////////////////////////
                 std::string subexpr = expr.substr(firstByte+1,i-firstByte-1);
 
-                uint64_t pos = subExpressions.size();
-                char _staticmsg[128];
+                std::string subReference = "_SUBEXPR_" + std::to_string(subExpressions.size());
 
-#ifdef _WIN32
-                snprintf(_staticmsg,sizeof(_staticmsg),"_SUBEXPR_%llu",pos);
-#else
-                snprintf(_staticmsg,sizeof(_staticmsg),"_SUBEXPR_%lu",pos);
-#endif
-
-                if (firstByte>0 && isalnum(expr.at(firstByte-1)))
+                if (firstByte>0 && isalnum(static_cast<unsigned char>(expr.at(firstByte-1))))
                 {
                     // FUNCTION, do not replace, next evaluation should be done after it.
                     return i+1;
                 }
-                else if (firstByte>0 && expr.at(firstByte-1)=='!')
-                {
-                    subExpressions.push_back(new JSONEval(subexpr,staticTexts,true));
-                    boost::replace_first(expr,"!(" + subexpr + ")" ,_staticmsg);
-                    return 0;
-                }
                 else
                 {
-                    subExpressions.push_back(new JSONEval(subexpr,staticTexts,false));
-                    boost::replace_first(expr,"(" + subexpr + ")" ,_staticmsg);
+                    bool negative = firstByte>0 && expr.at(firstByte-1)=='!';
+                    JSONEval * child = new JSONEval(subexpr,staticTexts,negative);
+                    if (!child->getIsCompiled())
+                    {
+                        lastError = child->getLastCompilerError();
+                        delete child;
+                        return expr.size()+1;
+                    }
+                    subExpressions.push_back(child);
+                    size_t replaceStart = negative ? firstByte-1 : firstByte;
+                    expr.replace(replaceStart,i-replaceStart+1,subReference);
                     return 0;
                 }
             }
         }
     }
-    return expr.size();
+    return level == 0 ? expr.size() : expr.size()+1;
 }
 
 bool JSONEval::getIsCompiled() const
@@ -297,6 +331,9 @@ std::string JSONEval::getLastCompilerError() const
 
 bool JSONEval::calcNegative(bool r)
 {
-    if (negativeExpression) return !r;
+    if (negativeExpression)
+    {
+        return !r;
+    }
     return r;
 }

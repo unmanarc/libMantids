@@ -146,11 +146,18 @@ void LogBase::printDate(FILE *fp)
 {
     char xdate[64]="";
     time_t x = time(nullptr);
-    struct tm *tmp = localtime(&x);
+    // Different logger instances have different mutexes, so avoid localtime's shared storage.
+    struct tm localTime = {};
 #ifndef _WIN32
-    strftime(xdate, 64, "%Y-%m-%dT%H:%M:%S%z", tmp);
+    if (localtime_r(&x, &localTime))
+    {
+        strftime(xdate, sizeof(xdate), "%Y-%m-%dT%H:%M:%S%z", &localTime);
+    }
 #else
-    strftime(xdate, 64, "%Y-%m-%dT%H:%M:%S", tmp);
+    if (localtime_s(&localTime, &x) == 0)
+    {
+        strftime(xdate, sizeof(xdate), "%Y-%m-%dT%H:%M:%S", &localTime);
+    }
 #endif
     fprintf(fp,"%s%s", xdate, standardLogSeparator.c_str());
 }

@@ -31,10 +31,13 @@ public:
     AtomicExpressionSide(std::vector<std::string> * staticTexts);
     ~AtomicExpressionSide();
 
+    /** @brief Validate the operand and select its resolution mode. */
     bool calcMode();
     std::string getExpr() const;
+    /** @brief Replace the operand and discard its previous mode and cached regex. */
     void setExpr(const std::string &value);
 
+    /** @brief Resolve scalar JSON values or literals, optionally compiling a regex. */
     std::set<std::string> resolve(const json & v, bool resolveRegex, bool ignoreCase);
 
 #ifdef USE_STD_REGEX
@@ -49,6 +52,8 @@ public:
     eExpressionSideMode getMode() const;
 
 private:
+    friend class AtomicExpression;
+    /** @brief Replace the cached regex, returning an empty value set. */
     std::set<std::string> recompileRegex(const std::string & r, bool ignoreCase);
 
 #ifdef USE_STD_REGEX

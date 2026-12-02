@@ -44,9 +44,14 @@ void RPCLog::log(eLogLevels logSeverity, const std::string &ip, const std::strin
 
 void RPCLog::logVA(eLogLevels logSeverity, const std::string &ip, const std::string &sessionId, const std::string &user, const std::string &domain, const std::string &module, const uint32_t &outSize, const char *fmtLog, va_list args)
 {
+    // Printing an empty allocation would read past the requested buffer.
+    if (outSize == 0)
+    {
+        return;
+    }
     std::unique_lock<std::mutex> lock(mt);
     char * buffer = new char[outSize];
-    if (!buffer) return;
+    buffer[0] = 0;
 
     // take arguments...
     vsnprintf(buffer, outSize, fmtLog, args);
@@ -180,6 +185,10 @@ void RPCLog::printStandardLog(eLogLevels logSeverity,FILE *fp, std::string ip, s
         }
         else
         {
+            if (usingAttributeName)
+            {
+                fprintf(fp, "LEVEL=");
+            }
             fprintf(fp, "%s", getAlignedValue(logLevelText,6).c_str());
             fprintf(fp, "%s", standardLogSeparator.c_str());
           //  fflush(fp);

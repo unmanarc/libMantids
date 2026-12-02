@@ -7,6 +7,7 @@
 #ifndef _WIN32
 #include <syslog.h>
 #include <linux/limits.h>
+#include <poll.h>
 #else
 #include <windows.h>
 #include <mdz_mem_vars/w32compat.h>
@@ -29,6 +30,8 @@
 
 using namespace std;
 
+Mantids::Application::Arguments::GlobalArguments globalArgs;
+
 void catch_sigterm();
 
 #ifndef _WIN32
@@ -37,6 +40,8 @@ static int lockfd = -1;
 static string pidFile;
 
 static void daemonize();
+/** @brief Release the daemon's process lock if it is held. */
+static void free_lock();
 void pidCheck();
 [[noreturn]] void exitRoutine(int, siginfo_t *, void *);
 
@@ -67,6 +72,10 @@ static Application *appPTR = nullptr;
 
 int StartApplication(int argc, char *argv[], Application *_app)
 {
+    if (!_app || argc <= 0 || !argv || !argv[0])
+    {
+        return EXIT_FAILURE;
+    }
 #ifdef _WIN32
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
@@ -186,6 +195,13 @@ int StartApplication(int argc, char *argv[], Application *_app)
                 fprintf(stderr,"# ERR: Error getting CWD...\n");
                 return -11;
             }
+            // argv[0] may be a bare command found through PATH rather than a local file.
+            char executablePath[PATH_MAX];
+            if (!realpath("/proc/self/exe", executablePath) && !realpath(argv[0], executablePath))
+            {
+                fprintf(stderr,"# ERR: Error resolving executable path...\n");
+                return -11;
+            }
             outfile.open(serviceFilePath, std::ios_base::out);
 
             if (outfile.is_open())
@@ -208,12 +224,17 @@ int StartApplication(int argc, char *argv[], Application *_app)
                               "Restart=always\n"
                               "RestartSec=5\n"
                               "WorkingDirectory=" <<  cwd <<  "\n"
-                              "ExecStart=" << realpath(argv[0],nullptr) << " "  << globalArgs.getCurrentProgramOptionsValuesAsBashLine(true) << "\n"
+                              "ExecStart=" << executablePath << " "  << globalArgs.getCurrentProgramOptionsValuesAsBashLine(true) << "\n"
                               "Environment=" << envs << "\n"
                               "\n"
                               "[Install]\n"
-                              "WantedBy=multi-user.target\n";
+                              "WantedBy=" << (getuid()==0?"multi-user.target":"default.target") << "\n";
                 outfile.close();
+                if (!outfile)
+                {
+                    fprintf(stderr,"# ERR: Failed to write into '%s'...\n", serviceFilePath.c_str());
+                    return -8;
+                }
                 system( getuid()!=0 ? "/usr/bin/systemctl --user daemon-reload" : "/usr/bin/systemctl daemon-reload");
                 fprintf(stderr,"# Installed as systemd service '%s'...\n", serviceName.c_str());
                 fprintf(stderr,"# you can activate it now using: systemctl %senable --now %s\n", getuid()==0?"":"--user ", serviceName.c_str());
@@ -301,17 +322,17 @@ int StartApplication(int argc, char *argv[], Application *_app)
         // Daemonize:
         daemonize();
 
-        // Locked daemon -- check pid
-        pidCheck();
-
-        // Allow this application to be killed and setup an exit routine.
-        catch_sigterm();
-
         r = appPTR->_start(argc,argv,&globalArgs);
 
         if (!globalArgs.isInifiniteWaitAtEnd())
         {
             // Finish up.
+            if (!pidFile.empty())
+            {
+                remove(pidFile.c_str());
+                pidFile.clear();
+            }
+            free_lock();
             syslog( LOG_NOTICE, "terminated (%d) by program execution", r);
             closelog();
             return r;
@@ -327,30 +348,17 @@ int StartApplication(int argc, char *argv[], Application *_app)
 
 
 #ifndef _WIN32
-static void child_handler(int signum)
-{
-    switch (signum)
-    {
-    case SIGALRM:
-        cerr << globalArgs.getDaemonName() << " child handler: SIGALRM" << endl << flush;
-        _exit(EXIT_FAILURE);
-    case SIGUSR1:
-        _exit(EXIT_SUCCESS);
-    case SIGCHLD:
-        cerr << globalArgs.getDaemonName() << " child handler: SIGCHLD" << endl << flush;
-        _exit(EXIT_FAILURE);
-    default:
-        break;
-    }
-}
-
+/** @brief Acquire the daemon lock, closing the descriptor if locking fails. */
 static int get_lock()
 {
     struct flock lplock;
 
     string lockFile = "/var/lock/" + globalArgs.getDaemonName() + "/state.lock";
 
-    if ((lockfd = open(lockFile.c_str(), O_CREAT | O_RDWR, 0700)) < 0) return 0;
+    if ((lockfd = open(lockFile.c_str(), O_CREAT | O_RDWR, 0700)) < 0)
+    {
+        return 0;
+    }
 
     ZeroBStruct(lplock);
 
@@ -358,7 +366,12 @@ static int get_lock()
     lplock.l_pid = getpid();
 
     // Lock this file to my PID.
-    if (fcntl(lockfd, F_SETLK, &lplock) < 0) return 0;
+    if (fcntl(lockfd, F_SETLK, &lplock) < 0)
+    {
+        close(lockfd);
+        lockfd = -1;
+        return 0;
+    }
 
     return 1;
 }
@@ -366,46 +379,63 @@ static int get_lock()
 static void free_lock(void)
 {
     if (lockfd >= 0)
+    {
         (void) close(lockfd);
+        lockfd = -1;
+    }
 }
 
+/** @brief Detach and report success only after lock, streams and PID file are ready. */
 static void daemonize()
 {
-    pid_t pid, sid, parent;
-
-    // already a daemon
-    if (getppid() == 1)
-        return;
-
-    // Trap signals that we expect to recieve
-    signal(SIGCHLD, child_handler);
-    signal(SIGUSR1, child_handler);
-    signal(SIGALRM, child_handler);
-
-    // Fork off the parent process
-    pid = fork();
-    if (pid < 0)
+    int startupWrite = -1;
+    if (getppid() != 1)
     {
-        char cError[1024]="Unknown Error";
+        // A pipe preserves startup confirmation even if the child exits immediately.
+        int startupPipe[2];
+        if (pipe(startupPipe) != 0)
+        {
+            _exit(EXIT_FAILURE);
+        }
 
-        syslog( LOG_ERR, "unable to fork daemon, code=%d [%s]", errno, strerror_r(errno,cError,sizeof(cError)));
-        _exit(EXIT_FAILURE);
+        fflush(stdout);
+        fflush(stderr);
+        pid_t pid = fork();
+        if (pid < 0)
+        {
+            close(startupPipe[0]);
+            close(startupPipe[1]);
+            syslog(LOG_ERR, "unable to fork daemon, code=%d", errno);
+            _exit(EXIT_FAILURE);
+        }
+
+        if (pid > 0)
+        {
+            close(startupPipe[1]);
+            struct pollfd ready = { startupPipe[0], POLLIN, 0 };
+            int status;
+            do
+            {
+                status = poll(&ready, 1, 2000);
+            }
+            while (status < 0 && errno == EINTR);
+            char confirmation = 0;
+            bool started = status > 0 && read(startupPipe[0], &confirmation, 1) == 1 && confirmation == '1';
+            close(startupPipe[0]);
+            _exit(started ? EXIT_SUCCESS : EXIT_FAILURE);
+        }
+
+        close(startupPipe[0]);
+        startupWrite = startupPipe[1];
+        signal(SIGCHLD, SIG_DFL);
+        if (setsid() < 0)
+        {
+            syslog(LOG_ERR, "unable to create a new session, code=%d", errno);
+            _exit(EXIT_FAILURE);
+        }
     }
-
-    // If we got a good PID, then we can exit the parent process.
-    if (pid > 0)
-    {
-        // Wait for confirmation from the child via SIGTERM or SIGCHLD, or for two seconds to elapse (SIGALRM).  pause() should not return.
-        alarm(2);
-        pause();
-        _exit(EXIT_FAILURE);
-    }
-
-    // Executing as child process
-    parent = getppid();
 
     // disable some signals:
-    signal(SIGCHLD, SIG_DFL); // Child process dies.
     signal(SIGTSTP, SIG_IGN); // TTY signals
     signal(SIGTTOU, SIG_IGN);
     signal(SIGTTIN, SIG_IGN);
@@ -413,19 +443,6 @@ static void daemonize()
     signal(SIGTERM, SIG_DFL); // die on hard terminate signal
 
     umask(0); // Change the mask
-
-    // Create a new session ID for the child process
-    sid = setsid();
-    if (sid < 0)
-    {
-        char cError[1024]="Unknown Error";
-
-        syslog( LOG_ERR, "unable to create a new session, code %d (%s)", errno, strerror_r(errno,cError,sizeof(cError)));
-        _exit(EXIT_FAILURE);
-    }
-
-    // Tell the parent process that we are A-okay
-    kill(parent, SIGUSR1);
 
     // Create the lock file as the current proccess, and if it does not work get out of here.
     if (get_lock() == 0)
@@ -439,11 +456,35 @@ static void daemonize()
     // Redirect standard files to /dev/null and log files.
     string logFile_out = "/var/log/" + globalArgs.getDaemonName() + "/stdout.log";
     string logFile_err = "/var/log/" + globalArgs.getDaemonName() + "/stderr.log";
-    freopen("/dev/null", "r", stdin);
-    freopen( logFile_out.c_str(), "w", stdout);
-    freopen( logFile_err.c_str(), "w", stderr);
+    if (!freopen("/dev/null", "r", stdin) ||
+        !freopen(logFile_out.c_str(), "w", stdout) ||
+        !freopen(logFile_err.c_str(), "w", stderr))
+    {
+        syslog(LOG_ERR, "unable to redirect daemon streams");
+        _exit(EXIT_FAILURE);
+    }
+    pidCheck();
+    catch_sigterm();
+    if (startupWrite >= 0)
+    {
+        // Report readiness only after every daemon startup step has succeeded.
+        const char confirmation = '1';
+        ssize_t written;
+        do
+        {
+            written = write(startupWrite, &confirmation, 1);
+        }
+        while (written < 0 && errno == EINTR);
+        close(startupWrite);
+        if (written != 1)
+        {
+            remove(pidFile.c_str());
+            _exit(EXIT_FAILURE);
+        }
+    }
 }
 
+/** @brief Write the daemon PID or fail startup when it cannot be recorded. */
 void pidCheck()
 {
     pidFile = "/var/run/" + globalArgs.getDaemonName() + "/pid";
@@ -454,6 +495,11 @@ void pidCheck()
     runFile.open(pidFile.c_str());
     runFile << to_string(getpid());
     runFile.close();
+    if (!runFile)
+    {
+        syslog(LOG_ERR, "unable to write daemon PID file");
+        _exit(EXIT_FAILURE);
+    }
 }
 
 void exitRoutine(int , siginfo_t *, void *)

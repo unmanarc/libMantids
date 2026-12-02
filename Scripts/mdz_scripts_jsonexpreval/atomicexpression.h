@@ -27,9 +27,12 @@ public:
 
     AtomicExpression(std::vector<std::string> *staticTexts );
 
+    /** @brief Compile an operator and reset all previous operand and modifier state. */
     bool compile( std::string expr );
+    /** @brief Compare scalar operand values; invalid regex patterns do not match. */
     bool evaluate(const json & values);
 
+    /** @brief Set the shared literal storage used by both operands. */
     void setStaticTexts(std::vector<std::string> *value);
 
 private:
