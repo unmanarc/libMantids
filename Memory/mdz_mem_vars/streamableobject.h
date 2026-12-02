@@ -82,6 +82,7 @@ public:
     virtual bool streamTo(Memory::Streams::StreamableObject * out, Status & wrStatUpd)=0;
     virtual Status write(const void * buf, const size_t &count, Status & wrStatUpd)=0;
 
+    /** @brief Retry partial writes until completion, finish, failure or lack of progress. */
     Status writeFullStream(const void *buf, const size_t &count, Status & wrStatUpd);
     /**
      * @brief writeStream Write into stream using std::strings

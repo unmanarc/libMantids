@@ -17,6 +17,7 @@ class IPV4: public Var
 public:
     IPV4();
     IPV4(const uint32_t & value, const uint8_t & cidrMask=32);
+    /** @brief Initialize an IPv4 value and its CIDR prefix from a native address. */
     IPV4(const in_addr & value, const uint8_t & cidrMask=32);
     IPV4(const std::string & value);
 

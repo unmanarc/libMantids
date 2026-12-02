@@ -20,7 +20,10 @@ B_Ref::~B_Ref()
 
 bool B_Ref::reference(B_Base *bc, const uint64_t &offset, const uint64_t &maxBytes)
 {
-    if (offset>bc->size()) return false;
+    if (!bc || bc==this || offset>bc->size())
+    {
+        return false;
+    }
 
     readOnly = true; // :p
 
@@ -33,7 +36,10 @@ bool B_Ref::reference(B_Base *bc, const uint64_t &offset, const uint64_t &maxByt
 
 uint64_t B_Ref::size() const
 {
-    if (!referencedBC) return 0;
+    if (!referencedBC || referencedOffset>=referencedBC->size())
+    {
+        return 0;
+    }
     uint64_t availableBytes = referencedBC->size()-referencedOffset; // Available bytes.
 
     if (referencedMaxBytes==std::numeric_limits<uint64_t>::max() || referencedMaxBytes>availableBytes) return availableBytes;
@@ -42,10 +48,26 @@ uint64_t B_Ref::size() const
 
 std::pair<bool, uint64_t> B_Ref::findChar(const int &c, const uint64_t &offset, uint64_t searchSpace, bool caseSensitive)
 {
-    if (!referencedBC) return std::make_pair(false,std::numeric_limits<uint64_t>::max());
-    if (caseSensitive && !(c>='A' && c<='Z') && !(c>='a' && c<='z') )
-        caseSensitive = false;
-    return referencedBC->findChar(c, referencedOffset+offset,searchSpace, caseSensitive );
+    uint64_t currentSize = size();
+    if (!referencedBC || offset>currentSize || searchSpace>currentSize-offset)
+    {
+        return std::make_pair(false,std::numeric_limits<uint64_t>::max());
+    }
+    if (!searchSpace)
+    {
+        searchSpace = currentSize-offset;
+    }
+    if (!searchSpace)
+    {
+        return std::make_pair(false,static_cast<uint64_t>(0));
+    }
+    // The underlying container reports absolute positions; callers of a view need relative positions.
+    std::pair<bool,uint64_t> found = referencedBC->findChar(c,referencedOffset+offset,searchSpace,caseSensitive);
+    if (found.first)
+    {
+        found.second-=referencedOffset;
+    }
+    return found;
 }
 
 std::pair<bool, uint64_t> B_Ref::truncate2(const uint64_t &bytes)

@@ -12,8 +12,9 @@ bool NullContainer::streamTo(Memory::Streams::StreamableObject *, Streams::Strea
     return false;
 }
 
-Mantids::Memory::Streams::StreamableObject::Status NullContainer::write(const void *, const size_t &count, Streams::StreamableObject::Status &)
+Mantids::Memory::Streams::StreamableObject::Status NullContainer::write(const void *, const size_t &count, Streams::StreamableObject::Status &wrStatUpd)
 {
     bytes+=count;
-    return true;
+    wrStatUpd+=static_cast<uint64_t>(count);
+    return Streams::StreamableObject::Status(count);
 }

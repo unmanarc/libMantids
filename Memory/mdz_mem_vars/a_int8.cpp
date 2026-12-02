@@ -12,7 +12,7 @@ INT8::INT8()
 INT8::INT8(const int8_t &value)
 {
     this->value = value;
-    setVarType(TYPE_INT64);
+    setVarType(TYPE_INT8);
 }
 
 int8_t INT8::getValue()

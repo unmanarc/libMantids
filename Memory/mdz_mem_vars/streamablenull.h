@@ -16,6 +16,7 @@ public:
      * @return false if failed, true otherwise.
      */
     virtual bool streamTo(Memory::Streams::StreamableObject * out, Status & wrStatUpd) override;
+    /** @brief Consume and discard every supplied byte, updating the write status. */
     virtual Status write(const void * buf, const size_t &count, Status & wrStatUpd) override;
 
 private:

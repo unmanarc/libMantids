@@ -1,4 +1,5 @@
 #include "b_mem.h"
+#include <locale>
 
 using namespace Mantids::Memory::Containers;
 
@@ -22,41 +23,53 @@ void B_MEM::reference(const void *buf, const uint32_t &len)
     clear();
     linearMem = ((const char *)buf);
     readOnly = true;
-    setContainerBytes(len);
+    setContainerBytes(buf?len:0);
 }
 
 std::pair<bool, uint64_t> B_MEM::findChar(const int &c, const uint64_t &offset, uint64_t searchSpace, bool caseSensitive)
 {
-    if (caseSensitive && !(c>='A' && c<='Z') && !(c>='a' && c<='z') )
-        caseSensitive = false;
-
-    size_t currentSize = size();
+    uint64_t currentSize = size();
     // No bytes to copy.
-    if (!currentSize) return std::make_pair(false,static_cast<uint64_t>(0));
-
-    if (CHECK_UINT_OVERFLOW_SUM(offset,searchSpace)) return std::make_pair(false,std::numeric_limits<uint64_t>::max());
-
-    // No bytes to copy:
-    if (offset+searchSpace>currentSize) return  std::make_pair(false,std::numeric_limits<uint64_t>::max());
-
-    if (searchSpace == 0) searchSpace = currentSize-offset;
+    if (offset>currentSize || searchSpace>currentSize-offset)
+    {
+        return std::make_pair(false,std::numeric_limits<uint64_t>::max());
+    }
+    if (searchSpace == 0)
+    {
+        searchSpace = currentSize-offset;
+    }
+    if (!searchSpace)
+    {
+        return std::make_pair(false,static_cast<uint64_t>(0));
+    }
 
     const char * cPos = nullptr;//
 
     if (caseSensitive)
+    {
         cPos = (const char *)memchr(linearMem+offset,c,searchSpace);
+    }
     else
     {
-        const char *pos_upper = (const char *)memchr(linearMem+offset,std::toupper(c),searchSpace);
-        const char *pos_lower = (const char *)memchr(linearMem+offset,std::tolower(c),searchSpace);
+        // Match the ASCII case folding used by binary comparisons, regardless of the process locale.
+        const char character = static_cast<char>(static_cast<unsigned char>(c));
+        const char *pos_upper = (const char *)memchr(linearMem+offset,std::toupper(character,std::locale::classic()),searchSpace);
+        const char *pos_lower = (const char *)memchr(linearMem+offset,std::tolower(character,std::locale::classic()),searchSpace);
 
-        if      (pos_upper && pos_lower && pos_upper<=pos_lower) cPos = pos_upper;
-        else if (pos_upper && pos_lower && pos_lower<pos_upper) cPos = pos_lower;
-        else if (pos_upper) cPos = pos_upper;
-        else cPos = pos_lower;
+        if (pos_upper && (!pos_lower || pos_upper<=pos_lower))
+        {
+            cPos = pos_upper;
+        }
+        else
+        {
+            cPos = pos_lower;
+        }
     }
 
-    if (!cPos) return std::make_pair(false,static_cast<uint64_t>(0));
+    if (!cPos)
+    {
+        return std::make_pair(false,static_cast<uint64_t>(0));
+    }
 
     return std::make_pair(true,uint64_t(cPos-linearMem));
 }
@@ -76,7 +89,10 @@ std::pair<bool, uint64_t> B_MEM::displace2(const uint64_t &bytesToDisplace)
 {
     if (bytesToDisplace>size()) return std::make_pair(false,static_cast<uint64_t>(0));
 
-    linearMem+=bytesToDisplace;
+    if (bytesToDisplace)
+    {
+        linearMem+=bytesToDisplace;
+    }
     decContainerBytesCount(bytesToDisplace);
 
     return std::make_pair(true,bytesToDisplace);

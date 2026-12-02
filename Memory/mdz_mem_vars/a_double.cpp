@@ -43,11 +43,11 @@ bool DOUBLE::fromString(const std::string &value)
         this->value = std::stod( value ) ;
         return true;
     }
-    catch( std::invalid_argument * )
+    catch (const std::invalid_argument &)
     {
         return false;
     }
-    catch ( std::out_of_range * )
+    catch (const std::out_of_range &)
     {
         return false;
     }

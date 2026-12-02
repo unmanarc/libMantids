@@ -19,17 +19,17 @@ int StreamableFile::open(const char *path, int oflag, mode_t __mode)
     closeAll();
     int fd = ::open(path,oflag,__mode);
 
-    if ((oflag|O_RDONLY)!=0)
+    if ((oflag&O_ACCMODE)==O_RDONLY)
     {
         rd_fd = fd;
         wr_fd = -1;
     }
-    if ((oflag|O_WRONLY)!=0)
+    if ((oflag&O_ACCMODE)==O_WRONLY)
     {
         rd_fd = -1;
         wr_fd = fd;
     }
-    if ((oflag|O_RDWR)!=0)
+    if ((oflag&O_ACCMODE)==O_RDWR)
     {
         rd_fd = fd;
         wr_fd = fd;
@@ -82,7 +82,7 @@ StreamableObject::Status StreamableFile::write(const void *buf, const size_t &co
     ssize_t x=0;
 
     // Always stick to the EOF
-    lseek(rd_fd, 0, SEEK_END);
+    lseek(wr_fd, 0, SEEK_END);
 
     if ((x=::write(wr_fd, buf, count)) == -1)
     {
@@ -97,9 +97,14 @@ StreamableObject::Status StreamableFile::write(const void *buf, const size_t &co
 void StreamableFile::closeAll()
 {
     if (rd_fd!=STDIN_FILENO && rd_fd>0)
+    {
         close(rd_fd);
-    if (wr_fd!=STDOUT_FILENO  && wr_fd!=STDERR_FILENO  && wr_fd>0)
+    }
+    // A read/write stream owns one descriptor, which must only be closed once.
+    if (wr_fd!=rd_fd && wr_fd!=STDOUT_FILENO && wr_fd!=STDERR_FILENO && wr_fd>0)
+    {
         close(wr_fd);
+    }
 
     rd_fd=-1;
     wr_fd=-1;

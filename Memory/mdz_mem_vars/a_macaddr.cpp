@@ -89,10 +89,9 @@ bool MACADDR::_fromString(const std::string &src, unsigned char *dst)
 
 void MACADDR::_fromHASH(const uint64_t &src, unsigned char *dst)
 {
-    memset(dst,0,sizeof(ETH_ALEN));
-    char dst2[sizeof(uint64_t)];
-    *((uint64_t *)dst2) = htonll(src);
-    memcpy(dst,dst2,ETH_ALEN);
+    // Copy through an aligned integer while retaining the existing network-byte-order representation.
+    uint64_t networkValue = htonll(src);
+    memcpy(dst,&networkValue,ETH_ALEN);
 }
 
 std::string MACADDR::_toString(const unsigned char *value)
@@ -104,10 +103,9 @@ std::string MACADDR::_toString(const unsigned char *value)
 
 uint64_t MACADDR::_toHash(const unsigned char *value)
 {
-    unsigned char _macaddr[sizeof(uint64_t)];
-    *((uint64_t *)_macaddr) = 0;
-    memcpy(_macaddr,value,6);
-    return ntohll(*((uint64_t *)_macaddr));
+    uint64_t networkValue = 0;
+    memcpy(&networkValue,value,ETH_ALEN);
+    return ntohll(networkValue);
 }
 
 uint64_t MACADDR::_fromStringToHASH(const std::string &value, bool *ok)
@@ -116,13 +114,12 @@ uint64_t MACADDR::_fromStringToHASH(const std::string &value, bool *ok)
     memset(_macaddr,0,sizeof(_macaddr));
     bool okv = _fromString(value, _macaddr);
     if (ok ) *ok = okv;
-    return ntohll(*((uint64_t *)_macaddr));
+    return _toHash(_macaddr);
 }
 
 std::string MACADDR::_fromHASHToString(const uint64_t &value)
 {
     unsigned char _macaddr[sizeof(uint64_t)];
-   *((uint64_t *)_macaddr) = 0;
     _fromHASH(value,_macaddr);
     return _toString(_macaddr);
 }

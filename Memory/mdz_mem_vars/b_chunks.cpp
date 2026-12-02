@@ -88,27 +88,24 @@ std::pair<bool, uint64_t> B_Chunks::truncate2(const uint64_t &bytes)
 
     // If the offset is beyond the current data, return failure.
     if (ival==MAX_SIZE_T)
+    {
         return std::make_pair(false,static_cast<uint64_t>(0));
-
-    // If the offset exactly matches the end of a chunk, remove that chunk and all following chunks.
-    if (chunksVector[ival].offset == bytes)
-    {
-        // Border case. Destroy also the last ival.
-        if (ival>=0)
-            ival--;
     }
-    else
+
+    // At a chunk boundary, retain only preceding chunks; this also handles truncation to zero.
+    size_t retainedChunks = ival;
+    if (chunksVector[ival].offset != bytes)
     {
-        // Otherwise, truncate the current chunk to the given offset.
         chunksVector[ival].truncate(bytes);
+        ++retainedChunks;
     }
 
     // Remove all chunks after the truncated chunk.
-    for (size_t i=ival+1; i < chunksVector.size(); ++i)
+    for (size_t i=retainedChunks; i < chunksVector.size(); ++i)
     {
         chunksVector[i].destroy();
     }
-    chunksVector.resize(ival + 1);
+    chunksVector.resize(retainedChunks);
 
     // Update the total container size to reflect the truncation.
     setContainerBytes(bytes);
@@ -124,6 +121,11 @@ std::pair<bool, uint64_t> B_Chunks::append2(const void *buf, const uint64_t &roL
     if (mmapContainer && prependMode) return mmapContainer->prepend(buf,len);
 
     std::pair<bool,uint64_t> appendedBytes = std::make_pair(true,0);
+    size_t prependedChunks = 0;
+    if (!maxChunkSize)
+    {
+        return std::make_pair(false,static_cast<uint64_t>(0));
+    }
 
     // Offset:bytes will overflow...
     if (CHECK_UINT_OVERFLOW_SUM(len,size()))
@@ -148,6 +150,10 @@ std::pair<bool, uint64_t> B_Chunks::append2(const void *buf, const uint64_t &roL
         // Don't create new chunks if we can't handle them.
         if (chunksVector.size()+1>maxChunks)
         {
+            if (prependMode)
+            {
+                recalcChunkOffsets();
+            }
             appendedBytes.first = false;
             return appendedBytes;
         }
@@ -172,7 +178,9 @@ std::pair<bool, uint64_t> B_Chunks::append2(const void *buf, const uint64_t &roL
         }
         else
         {
-            chunksVector.emplace( chunksVector.begin(), bcc );
+            // Insert each new chunk after the preceding input chunks to preserve byte order.
+            chunksVector.emplace(chunksVector.begin()+prependedChunks,bcc);
+            ++prependedChunks;
         }
 
         ///////////////////////////////////////////////////////
@@ -241,6 +249,7 @@ bool B_Chunks::clearChunks()
     for (BinaryContainerChunk bcc : chunksVector)
         bcc.destroy();
     chunksVector.clear();
+    setContainerBytes(0);
     return true;
 }
 
@@ -482,80 +491,47 @@ bool B_Chunks::compare2(const void *buf, const uint64_t &len, bool caseSensitive
 
 
 
-// TODO: ICASE
 std::pair<bool, uint64_t> B_Chunks::findChar(const int &c, const uint64_t &roOffset, uint64_t searchSpace, bool caseSensitive)
 {
-    if (caseSensitive && !(c>='A' && c<='Z') && !(c>='a' && c<='z') )
-        caseSensitive = false;
+    if (mmapContainer)
+    {
+        return mmapContainer->findChar(c,roOffset,searchSpace,caseSensitive);
+    }
+
+    uint64_t currentSize = size();
+    if (roOffset>currentSize || searchSpace>currentSize-roOffset)
+    {
+        return std::make_pair(false,std::numeric_limits<uint64_t>::max());
+    }
+    if (!searchSpace)
+    {
+        searchSpace = currentSize-roOffset;
+    }
 
     uint64_t offset = roOffset;
-    if (mmapContainer) return mmapContainer->findChar(c,offset);
-
-    ///////////////////////////
-    size_t currentSize = size();
-    if (CHECK_UINT_OVERFLOW_SUM(offset,searchSpace)) return std::make_pair(false,std::numeric_limits<uint64_t>::max());
-    // out of bounds (fail to compare):
-    if (offset>currentSize || offset+searchSpace>currentSize) return std::make_pair(false,std::numeric_limits<uint64_t>::max());
-
-    size_t retpos = 0;
-    size_t vpos=0, vsize = chunksVector.size();
-    for (  ; vpos<vsize ; vpos++ )
+    for (const BinaryContainerChunk &chunk : chunksVector)
     {
-        BinaryContainerChunk * originalChunk = &(chunksVector[vpos]);
-        BinaryContainerChunk currentChunk = *originalChunk; // copy the chunk..
-
-        // if offset is >0...
-        if (offset>0)
+        if (!searchSpace)
         {
-            if (offset>originalChunk->size)
-            {
-                // pass this chunk...
-                offset-=originalChunk->size;
-                // chunk discarded.
-                retpos+=originalChunk->size;
-
-                continue; // chunk consumed.
-            }
-            else
-            {
-                currentChunk.size-=offset;
-                currentChunk.data+=offset;
-
-                offset = 0;
-            }
+            break;
+        }
+        if (offset>=chunk.size)
+        {
+            offset-=chunk.size;
+            continue;
         }
 
-        if (offset==0)
+        // Reuse contiguous-memory search so every storage backend has identical case semantics.
+        B_MEM memory(chunk.data,chunk.size);
+        uint64_t bytes = std::min(searchSpace,static_cast<uint64_t>(chunk.size)-offset);
+        std::pair<bool,uint64_t> found = memory.findChar(c,offset,bytes,caseSensitive);
+        if (found.first)
         {
-            char * pos = nullptr;
-
-            if (!caseSensitive)
-                pos = (char *)memchr(currentChunk.data, c, searchSpace>currentChunk.size? currentChunk.size : searchSpace);
-            else
-            {
-                char *pos_upper = (char *)memchr(currentChunk.data, std::toupper(c), searchSpace>currentChunk.size? currentChunk.size : searchSpace);
-                char *pos_lower = (char *)memchr(currentChunk.data, std::tolower(c), searchSpace>currentChunk.size? currentChunk.size : searchSpace);
-
-                if      (pos_upper && pos_lower && pos_upper<=pos_lower) pos = pos_upper;
-                else if (pos_upper && pos_lower && pos_lower<pos_upper) pos = pos_lower;
-                else if (pos_upper) pos = pos_upper;
-                else if (pos_lower) pos = pos_lower;
-            }
-
-            if (pos)
-            {
-                // report the position.
-                return std::make_pair(true,(uint64_t)(pos-(originalChunk->data))+retpos);
-            }
-
-            if (searchSpace>currentChunk.size)
-                searchSpace-=currentChunk.size;
-            else
-                 return std::make_pair(false,static_cast<uint64_t>(0));
+            found.second+=chunk.offset;
+            return found;
         }
-
-        // chunk discarded.
-        retpos+=originalChunk->size;
+        searchSpace-=bytes;
+        offset = 0;
     }
     return std::make_pair(false,static_cast<uint64_t>(0));
 }

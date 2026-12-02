@@ -44,10 +44,10 @@ bool B_MMAP::referenceFile(const std::string &filePath, bool readOnly, bool crea
     }
 
     // Destroy current memory and assign reference values:
-    mem.reference(bcr.getMmapAddr(),bcr.getFileOpenSize());
-
     // Copy file descriptor and other things.
     fileReference = bcr;
+    this->readOnly = readOnly;
+    reMapMemoryContainer();
 
     return true;
 }
@@ -66,8 +66,6 @@ uint64_t B_MMAP::size() const
 
 std::pair<bool, uint64_t> B_MMAP::findChar(const int &c, const uint64_t &offset, uint64_t searchSpace, bool caseSensitive)
 {
-    if (caseSensitive && !(c>='A' && c<='Z') && !(c>='a' && c<='z') )
-        caseSensitive = false;
     return mem.findChar(c,offset,searchSpace, caseSensitive);
 }
 
@@ -75,13 +73,12 @@ std::pair<bool, uint64_t> B_MMAP::truncate2(const uint64_t &bytes)
 {
     if (!fileReference.mmapTruncate(bytes))
     {
-        clear();
+        reMapMemoryContainer();
         return std::make_pair(false,static_cast<uint64_t>(0));
     }
 
     reMapMemoryContainer();
-    // TODO: check this false.
-    return std::make_pair(false,size());
+    return std::make_pair(true,size());
 }
 
 std::string B_MMAP::getCurrentFileName() const
@@ -100,7 +97,8 @@ std::pair<bool, uint64_t> B_MMAP::append2(const void *buf, const uint64_t &len, 
 
     if (!addedBytes.first)
     {
-        //clear(); // :(
+        // Resizing can close the mapping on failure; discard any stale memory view.
+        reMapMemoryContainer();
         return addedBytes;
     }
 
@@ -117,7 +115,10 @@ std::pair<bool, uint64_t> B_MMAP::displace2(const uint64_t &roBytesToDisplace)
         return std::make_pair(false,static_cast<uint64_t>(0));
 
     if (!fileReference.mmapDisplace(bytesToDisplace))
+    {
+        reMapMemoryContainer();
         return std::make_pair(false,static_cast<uint64_t>(0));
+    }
 
     reMapMemoryContainer();
     return std::make_pair(true,bytesToDisplace);
@@ -125,6 +126,8 @@ std::pair<bool, uint64_t> B_MMAP::displace2(const uint64_t &roBytesToDisplace)
 
 bool B_MMAP::clear2()
 {
+    mem.clear();
+    setContainerBytes(0);
     return fileReference.closeFile();
 }
 
@@ -151,7 +154,8 @@ bool B_MMAP::compare2(const void *buf, const uint64_t &count, bool caseSensitive
 void B_MMAP::reMapMemoryContainer()
 {
     setContainerBytes(fileReference.getFileOpenSize());
-    mem.reference(fileReference.getMmapAddr(),size());
+    mem.reference(fileReference.getMmapAddr(),0);
+    mem.setContainerBytes(fileReference.getFileOpenSize());
 }
 
 std::string B_MMAP::getRandomFileName()

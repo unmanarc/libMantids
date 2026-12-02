@@ -101,6 +101,7 @@ protected:
     bool compare2(const void * buf, const uint64_t &count, bool caseSensitive = true, const uint64_t &offset = 0) override;
 
 private:
+    /** @brief Refresh the complete memory view after a file mapping changes. */
     void reMapMemoryContainer();
 
     /**

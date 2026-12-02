@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <limits>
 
 #ifndef _WIN32
 #include <sys/mman.h>
@@ -44,7 +45,11 @@ FileMap::~FileMap()
 
 FileMap &FileMap::operator=(FileMap &bc)
 {
-    cleanVars();
+    if (this==&bc)
+    {
+        return *this;
+    }
+    closeFile();
 
     currentFileName = bc.currentFileName;
     removeOnDestroy = bc.removeOnDestroy;
@@ -145,7 +150,6 @@ bool FileMap::mapFileUsingCurrentFileDescriptor(size_t len)
                                               len)) == NULL)
     {
         // Can't map the file...
-        CloseHandle(hFileMapping);
         closeFile();
         return false;
     }
@@ -171,12 +175,24 @@ std::string FileMap::getCurrentFileName() const
 
 bool FileMap::mmapDisplace(const uint64_t &offsetBytes)
 {
+    if (fd==-1 || readOnly || offsetBytes>fileOpenSize)
+    {
+        return false;
+    }
+    if (!offsetBytes)
+    {
+        return true;
+    }
     Mantids::Helpers::Mem::memmove64(mmapAddr, mmapAddr+offsetBytes, fileOpenSize-offsetBytes);
     return mmapTruncate(fileOpenSize-offsetBytes);
 }
 
 std::pair<bool, uint64_t> FileMap::mmapAppend(const void *buf, const uint64_t &count)
 {
+    if (count>std::numeric_limits<uint64_t>::max()-fileOpenSize)
+    {
+        return std::make_pair(false,static_cast<uint64_t>(0));
+    }
     if (!count) return std::make_pair(true,0);
     /////////////////////////////
 
@@ -189,12 +205,16 @@ std::pair<bool, uint64_t> FileMap::mmapAppend(const void *buf, const uint64_t &c
 
 std::pair<bool, uint64_t> FileMap::mmapPrepend(const void *buf, const uint64_t &count)
 {
+    if (count>std::numeric_limits<uint64_t>::max()-fileOpenSize)
+    {
+        return std::make_pair(false,static_cast<uint64_t>(0));
+    }
     if (!count) return std::make_pair(true,0);
 
     /////////////////////////////
     uint64_t curOpenSize = fileOpenSize;
     if (!mmapTruncate(fileOpenSize+count)) return std::make_pair(false,static_cast<uint64_t>(0));
-    Mantids::Helpers::Mem::memmove64(mmapAddr,mmapAddr+count,curOpenSize);
+    Mantids::Helpers::Mem::memmove64(mmapAddr+count,mmapAddr,curOpenSize);
     Mantids::Helpers::Mem::memcpy64(mmapAddr,buf,count);
     return std::make_pair(true,count);
 }
@@ -222,8 +242,10 @@ bool FileMap::closeFile(bool respectRemoveOnDestroy)
 bool FileMap::mmapTruncate(const uint64_t &nSize)
 {
     // Check if file descriptor is invalid (not file opened)
-    if (fd==-1 || readOnly)
+    if (fd==-1 || readOnly || nSize>std::numeric_limits<size_t>::max() || nSize>static_cast<uint64_t>(std::numeric_limits<int64_t>::max()))
+    {
         return false;
+    }
 
     // Unmap the file:
     if (!unMapFile())
@@ -262,7 +284,7 @@ bool FileMap::openFile(const std::string &filePath, bool readOnly, bool createFi
     this->readOnly = readOnly;
 
     // Retrieve the file stats, specially the size:
-    if (stat64(filePath.c_str(), &sbuf) == -1)
+    if (fstat64(fd, &sbuf) == -1)
     {
         closeFile();
         return false;

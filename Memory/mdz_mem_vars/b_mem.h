@@ -78,6 +78,8 @@ protected:
 
 
 private:
+    // Let mapped files retain their full 64-bit size without changing the public memory-view API.
+    friend class B_MMAP;
     // Linear Memory:
     /**
      * @brief linearMem Current usable linear memory pointer.

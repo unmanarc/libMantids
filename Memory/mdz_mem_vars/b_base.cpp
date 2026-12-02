@@ -23,6 +23,10 @@ B_Base::~B_Base()
 
 B_Base &B_Base::operator=(B_Base &bc)
 {
+    if (this==&bc)
+    {
+        return *this;
+    }
     clear();
     bc.appendTo(*this);
     return *this;
@@ -138,13 +142,22 @@ int B_Base::copyUntil(B_Base &destination, const void *needle, const size_t &nee
     {
         if ((needlePos.second) > maxCopySize)
             return -2;
-        appendTo(destination,needlePos.second);
+        std::pair<bool,uint64_t> copied = appendTo(destination,needlePos.second);
+        if (!copied.first || copied.second!=needlePos.second)
+        {
+            return -1;
+        }
     }
     else
     {
         if ((needlePos.second+needleLenght) > maxCopySize)
             return -2;
-        appendTo(destination,needlePos.second+needleLenght);
+        uint64_t bytes = needlePos.second+needleLenght;
+        std::pair<bool,uint64_t> copied = appendTo(destination,bytes);
+        if (!copied.first || copied.second!=bytes)
+        {
+            return -1;
+        }
     }
 
     return 0;
@@ -152,9 +165,14 @@ int B_Base::copyUntil(B_Base &destination, const void *needle, const size_t &nee
 
 int B_Base::displaceUntil(B_Base &destination, const void *needle, const size_t &needleCount, const uint64_t &maxCopySize, bool removeNeedle)
 {
+    uint64_t previousSize = destination.size();
     int retr = copyUntil(destination,needle,needleCount, maxCopySize, removeNeedle);
-    if (retr<0) return retr;
-    displace( destination.size() + (removeNeedle?needleCount:0) );
+    if (retr<0)
+    {
+        return retr;
+    }
+    // Only remove the bytes appended by this operation, excluding existing destination content.
+    displace(destination.size()-previousSize+(removeNeedle?needleCount:0));
     return 0;
 }
 
@@ -284,7 +302,9 @@ std::pair<bool,uint64_t> B_Base::copyToStream(std::ostream &out, uint64_t bytes,
     if (offset+bytes>currentSize) bytes = currentSize-offset;
 
     ////////////////////////////////////
-    return copyToStream2(out,bytes,offset);
+    std::pair<bool,uint64_t> copied = copyToStream2(out,bytes,offset);
+    copied.first = copied.first && out.good() && copied.second==bytes;
+    return copied;
 }
 
 std::pair<bool,uint64_t> B_Base::appendTo(StreamableObject &out, const uint64_t &bytes, const uint64_t &offset)
@@ -330,7 +350,10 @@ std::pair<bool,uint64_t> B_Base::appendTo(StreamableObject &out, Streams::Stream
     if (offset+bytes>currentSize) bytes = currentSize-offset;
 
     ////////////////////////////////////
-    return copyTo2(out,wrStatUpd,bytes,offset);
+    std::pair<bool,uint64_t> copied = copyTo2(out,wrStatUpd,bytes,offset);
+    // A receiver may finish successfully before consuming all data; retain its finish semantics.
+    copied.first = copied.first && wrStatUpd.succeed;
+    return copied;
 }
 
 std::pair<bool,uint64_t> B_Base::copyOut(void *buf, uint64_t bytes, const uint64_t &offset)
@@ -493,6 +516,10 @@ std::pair<bool,uint64_t> B_Base::find(const void *needle,const size_t &needle_le
         return std::make_pair(false,std::numeric_limits<uint64_t>::max());
     if (searchSpace == 0)
         searchSpace = currentSize-offset;
+    if (searchSpace>currentSize-offset)
+    {
+        return std::make_pair(false,std::numeric_limits<uint64_t>::max());
+    }
     if (searchSpace == 0)
         return std::make_pair(false,static_cast<uint64_t>(0));
 
@@ -506,7 +533,9 @@ std::pair<bool,uint64_t> B_Base::find(const void *needle,const size_t &needle_le
 
     uint64_t currentOffset = offset;
 
-    std::pair<bool,uint64_t> pos = findChar(c_needle[0],currentOffset,searchSpace,caseSensitive);
+    // Search only candidate starts whose full needle fits in the requested range.
+    uint64_t candidateSpace = searchSpace-needle_len+1;
+    std::pair<bool,uint64_t> pos = findChar(static_cast<unsigned char>(c_needle[0]),currentOffset,candidateSpace,caseSensitive);
     while (pos.first == true) // char detected...
     {
         /////////////////////////////////
@@ -515,17 +544,21 @@ std::pair<bool,uint64_t> B_Base::find(const void *needle,const size_t &needle_le
         currentOffset+=displacement;
         searchSpace-=displacement;
 
-        if (compare2(needle,needle_len,caseSensitive,currentOffset))
+        if (compare(needle,needle_len,caseSensitive,currentOffset))
             return std::make_pair(true,currentOffset);
 
         // no left space to consume.
-        if (searchSpace == 0) break;
+        if (searchSpace<=needle_len)
+        {
+            break;
+        }
 
         // skip char found.
         currentOffset+=1;
         searchSpace-=1;
 
-        pos = findChar(c_needle[0],currentOffset,searchSpace,caseSensitive);
+        candidateSpace = searchSpace-needle_len+1;
+        pos = findChar(static_cast<unsigned char>(c_needle[0]),currentOffset,candidateSpace,caseSensitive);
     }
 
     // not found
@@ -648,14 +681,11 @@ Mantids::Memory::Streams::StreamableObject::Status B_Base::write(const void * bu
 {
     Memory::Streams::StreamableObject::Status ret;
     std::pair<bool,uint64_t> bytesAppended = append(buf,count);
+    ret.bytesWritten = bytesAppended.second;
+    wrStatUpd.bytesWritten+=bytesAppended.second;
     if (bytesAppended.first==false)
     {
         ret.succeed=wrStatUpd.succeed=setFailedWriteState();
-    }
-    else
-    {
-        ret.bytesWritten+=bytesAppended.second;
-        wrStatUpd.bytesWritten+=bytesAppended.second;
     }
     return ret;
 }
@@ -736,8 +766,11 @@ uint64_t B_Base::copyToStreamUsingCleanVector(std::ostream &bc, std::vector<Bina
     // Appending mode.
     for (size_t i=0; i<copyChunks.size();i++)
     {
-        // TODO: Check the outcome of write...
         bc.write(copyChunks[i].rodata,copyChunks[i].rosize);
+        if (!bc.good())
+        {
+            break;
+        }
         dataCopied+= copyChunks[i].rosize;
     }
 

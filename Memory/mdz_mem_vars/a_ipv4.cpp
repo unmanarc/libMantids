@@ -27,6 +27,12 @@ IPV4::IPV4(const uint32_t &value, const uint8_t &cidrMask)
     setValue(x,cidrMask);
 }
 
+IPV4::IPV4(const in_addr &value, const uint8_t &cidrMask)
+{
+    setVarType(TYPE_IPV4);
+    setValue(value,cidrMask);
+}
+
 IPV4::IPV4(const std::string &value)
 {
     setVarType(TYPE_IPV4);
@@ -76,7 +82,9 @@ uint64_t IPV4::u64pow(uint32_t base, uint32_t exponent)
     else
     {
         for (uint32_t ec = 1; ec < exponent; ec++)
-            result*=2;
+        {
+            result*=base;
+        }
         return result;
     }
 }
@@ -117,10 +125,11 @@ bool IPV4::_matchRange(const in_addr &haystack, uint8_t cidr, const in_addr &nee
     if (baseNetmaskCIDR>32)
         return false;
 
-    uint32_t baseNetmask = htonl(u64pow(2,baseNetmaskCIDR)-1);
+    // Addresses and the generated mask are both stored in network byte order.
+    uint32_t baseNetmask = _fromCIDRMask(baseNetmaskCIDR).s_addr;
 
-    auto cmp01=(htonl(haystack.s_addr))&baseNetmask;
-    auto cmp02=(htonl(needle.s_addr))&baseNetmask;
+    auto cmp01=haystack.s_addr&baseNetmask;
+    auto cmp02=needle.s_addr&baseNetmask;
 
     return  cmp01 == cmp02;
 }
@@ -182,7 +191,7 @@ in_addr IPV4::_fromCIDRMask(const uint8_t &value, bool *ok)
     if (value<=32)
     {
         in_addr baseNetmask;
-        baseNetmask.s_addr = (u64pow(2,value)-1);
+        baseNetmask.s_addr = value?htonl(static_cast<uint32_t>(0xFFFFFFFFu<<(32-value))):0;
         return baseNetmask;
     }
     return  _fromString("0.0.0.0");
@@ -241,15 +250,19 @@ std::pair<in_addr, uint8_t> IPV4::_fromStringWithNetmask(const std::string &valu
         }
         else
         {
-            r.second = std::strtoul(detectedNetmask.c_str(),0,10);
-            if (r.second>32)
+            char *end = nullptr;
+            unsigned long cidr = std::strtoul(detectedNetmask.c_str(),&end,10);
+            if (end==detectedNetmask.c_str() || *end || cidr>32)
             {
                 if (ok)
                     *ok = false;
                 r.second = 0;
             }
             else
+            {
+                r.second = static_cast<uint8_t>(cidr);
                 r.first = _fromString(value.substr( 0,value.find_first_of('/') ),ok);
+            }
         }
     }
     return r;

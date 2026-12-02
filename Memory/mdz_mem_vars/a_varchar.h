@@ -51,6 +51,7 @@ public:
      */
     bool getWasTruncated();
 
+    /** @brief Return the number of stored bytes, excluding the terminating null byte. */
     unsigned long getFillSize() const;
     unsigned long * getFillSizePTR() { return &fillSize; }
 

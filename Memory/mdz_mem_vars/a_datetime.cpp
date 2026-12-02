@@ -124,8 +124,9 @@ time_t DATETIME::fromISOTimeStr(const string &v)
                    &(tmTime.tm_mday),
                    &(tmTime.tm_hour),
                    &(tmTime.tm_min),
-                   &(tmTime.tm_sec))>=6)
+                   &(tmTime.tm_sec))!=6)
         {
+            return 0;
         }
 
         tmTime.tm_year -= 1900; // Year since 1900
@@ -137,16 +138,24 @@ time_t DATETIME::fromISOTimeStr(const string &v)
     {
         float s;
         int tzh = 0, tzm = 0;
-        if (sscanf(v.c_str(), "%d-%d-%dT%d:%d:%f%d:%dZ",
+        int fields = sscanf(v.c_str(), "%d-%d-%dT%d:%d:%f%d:%dZ",
                    &(tmTime.tm_year),
                    &(tmTime.tm_mon),
                    &(tmTime.tm_mday),
                    &(tmTime.tm_hour),
                    &(tmTime.tm_min),
-                   &s, &tzh, &tzm)>6)
+                   &s, &tzh, &tzm);
+        if (fields<6)
+        {
+            return 0;
+        }
+        if (fields>6)
         {
             // Fix the sign on minutes:
-            if (tzh < 0) tzm *= -1;
+            if (tzh < 0)
+            {
+                tzm *= -1;
+            }
         }
 
         tmTime.tm_year -= 1900; // Year since 1900

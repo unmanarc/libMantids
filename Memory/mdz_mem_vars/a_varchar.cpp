@@ -1,5 +1,7 @@
 #include "a_varchar.h"
 #include <string.h>
+#include <limits>
+#include <new>
 #include <mdz_thr_mutex/lock_shared.h>
 
 using namespace Mantids::Memory::Abstract;
@@ -8,28 +10,28 @@ VARCHAR::VARCHAR(const size_t &varSize)
 {
     setVarType(TYPE_VARCHAR);
     wasTruncated = false;
+    fillSize = 0;
     this->varSize = varSize;
+    if (varSize==std::numeric_limits<size_t>::max())
+    {
+        throw std::bad_alloc();
+    }
     this->value = (char *)malloc(varSize+1);
+    if (!this->value)
+    {
+        throw std::bad_alloc();
+    }
+    this->value[0] = 0;
     this->value[varSize] = 0;
 }
 
-VARCHAR::VARCHAR(const size_t &varSize, char *value)
+VARCHAR::VARCHAR(const size_t &varSize, char *value) : VARCHAR(varSize)
 {
-    setVarType(TYPE_VARCHAR);
-    wasTruncated = false;
-    this->varSize = varSize;
-    this->value = (char *)malloc(varSize+1);
-    this->value[varSize] = 0;
     setValue(value);
 }
 
-VARCHAR::VARCHAR( VARCHAR &var )
+VARCHAR::VARCHAR( VARCHAR &var ) : VARCHAR(var.getVarSize())
 {
-    setVarType(TYPE_VARCHAR);
-    wasTruncated = false;
-    this->varSize = var.getVarSize();
-    this->value = (char *)malloc(varSize+1);
-    this->value[varSize] = 0;
     setValue(var.getValue());
 }
 
@@ -67,8 +69,11 @@ bool VARCHAR::fromString(const std::string &value)
         memcpy( this->value, value.c_str(), szVar );
     }
     else
+    {
         this->value[0]=0;
+    }
 
+    fillSize = szVar;
 
     return r;
 }
@@ -98,11 +103,15 @@ bool VARCHAR::setValue(char *value)
 
     if (szVar>0)
     {
+        // The source may point inside the current string returned by getValue().
+        memmove(this->value,value,szVar);
         this->value[szVar]=0;
-        memcpy( this->value, value, szVar );
     }
     else
+    {
         this->value[0]=0;
+    }
+    fillSize = szVar;
     return r;
 }
 

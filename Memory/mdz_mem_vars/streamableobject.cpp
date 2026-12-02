@@ -32,8 +32,27 @@ StreamableObject::Status StreamableObject::writeFullStream(const void *buf, cons
     StreamableObject::Status cur;
     while (cur.bytesWritten<count)
     {
-        if (!(cur += write(static_cast<const char *>(buf)+cur.bytesWritten,count-cur.bytesWritten, wrStatUpd)).succeed || cur.finish)
+        Status written = write(static_cast<const char *>(buf)+cur.bytesWritten,count-cur.bytesWritten,wrStatUpd);
+        cur+=written;
+        if (!cur.succeed || cur.finish)
+        {
+            // Preserve terminal flags even when a receiver only sets its returned status.
+            if (!cur.succeed)
+            {
+                wrStatUpd.succeed = false;
+            }
+            if (cur.finish)
+            {
+                wrStatUpd.finish = true;
+            }
             return cur;
+        }
+        // A successful write without progress cannot complete this request.
+        if (!written.bytesWritten)
+        {
+            cur.succeed=wrStatUpd.succeed=setFailedWriteState();
+            return cur;
+        }
     }
     return cur;
 }

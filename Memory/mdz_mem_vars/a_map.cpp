@@ -20,6 +20,10 @@ void Map::set(const std::string &varName, Map *vars)
 {
     Threads::Sync::Lock_RW lock(mutex);
 
+    if (varsSubMap.find(varName)!=varsSubMap.end() && varsSubMap[varName]==vars)
+    {
+        return;
+    }
     rem(varName,false);
     varsSubMap[varName] = vars;
 }
@@ -31,8 +35,12 @@ void Map::setFromString(const std::string &varName, Var::Type varType, const std
 
 void Map::set(const std::string &varName, Var *var)
 {
-    Threads::Sync::Lock_RD lock(mutex);
+    Threads::Sync::Lock_RW lock(mutex);
 
+    if (vars.find(varName)!=vars.end() && vars[varName]==var)
+    {
+        return;
+    }
     rem(varName,false);
     vars[varName] = var;
 }

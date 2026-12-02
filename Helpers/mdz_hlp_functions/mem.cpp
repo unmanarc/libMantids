@@ -87,12 +87,15 @@ bool Mem::icharcmp(unsigned char c1, unsigned char c2)
 int Mem::memcmp64(const void *s1, const void *s2, uint64_t n)
 {
     uint64_t curOffset = 0;
-    for (size_t curBlock = (n>64*KB_MULT?64*KB_MULT:n);n;n-=curBlock)
+    while (n)
     {
+        // Recompute the final block when the remaining size is shorter than 64 KiB.
+        size_t curBlock = n>64*KB_MULT?64*KB_MULT:n;
         int v = memcmp(static_cast<const char*>(s1) + curOffset,
                        static_cast<const char*>(s2) + curOffset, curBlock);
         if (v != 0) return v;
         curOffset += curBlock;
+        n-=curBlock;
     }
     return 0;
 }
@@ -133,22 +136,26 @@ void *Mem::memmove64(void *dest, const void *src, uint64_t n)
     size_t blockSize = 64*KB_MULT;
     if (dest>src)
     {
-        for (size_t curBlock = (n>blockSize?blockSize:n); n ;n-=curBlock)
+        while (n)
         {
+            size_t curBlock = n>blockSize?blockSize:n;
             memmove(static_cast<char*>(dest) + n - curBlock,
                     static_cast<const char*>(src) + n - curBlock,
                     curBlock);
+            n-=curBlock;
         }
     }
     else if (dest<src)
     {
         uint64_t curOffset = 0;
-        for (size_t curBlock = (n>blockSize?blockSize:n);n;n-=curBlock)
+        while (n)
         {
+            size_t curBlock = n>blockSize?blockSize:n;
             memmove(static_cast<char*>(dest) + curOffset,
                     static_cast<const char*>(src) + curOffset,
                     curBlock);
             curOffset+=curBlock;
+            n-=curBlock;
         }
     }
     return dest;

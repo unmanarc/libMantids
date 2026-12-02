@@ -17,8 +17,10 @@ public:
     ~FileMap();
 
 
+    /** @brief Close the current mapping and transfer ownership from another mapping. */
     FileMap & operator=(FileMap & bc);
 
+    /** @brief Remove leading bytes from a writable mapping, rejecting invalid offsets. */
     bool mmapDisplace(const uint64_t &offsetBytes);
 
     // thanks to larsmans: http://stackoverflow.com/questions/4460507/appending-to-a-memory-mapped-file
@@ -48,6 +50,7 @@ public:
 
     // Mmap/FILE MODE methods:
     // TODO: use mmap64... or plain seek mode...
+    /** @brief Resize and remap the file, rejecting sizes unsupported by the platform. */
     bool mmapTruncate(const uint64_t &nSize);
 
     /**

@@ -14,54 +14,41 @@ Mantids::Memory::Streams::StreamableProcess::~StreamableProcess()
 
 bool Mantids::Memory::Streams::StreamableProcess::streamTo(StreamableObject *out, Status &wrStatUpd)
 {
-    Status cur;
     for (;;)
     {
-        auto rsp =spawner->pollResponse();
-
-        // Nothing to read?
-        if (rsp.empty()) break;
-
-        char buf[4096];
-        memset(buf,0,sizeof(buf));
-        ssize_t rsize=-1;
-
-        if (rsp.find(STDOUT_FILENO)!=rsp.end())
-            rsize = spawner->read(STDOUT_FILENO,buf,sizeof(buf)-1);
-        if (rsp.find(STDERR_FILENO)!=rsp.end())
-            rsize = spawner->read(STDERR_FILENO,buf,sizeof(buf)-1);
-
-        // TODO: if multiple streams are going in, and you close one, the other one should keep transmitting...
-        switch (rsize)
+        auto rsp = spawner->pollResponse();
+        if (rsp.empty())
         {
-        case -1:
-            out->writeEOF(false);
-            return false;
-        case 0:
-            out->writeEOF(true);
-            return true;
-        default:
-            if (!(cur=out->writeFullStream(buf,rsize,wrStatUpd)).succeed || cur.finish)
-            {
-                if (!cur.succeed)
-                {
-                    // Transmission error
-                    out->writeEOF(false);
-                    return false;
-                }
-                else
-                {
-                    // Maybe the receiving object is finished...
-                    out->writeEOF(true);
-                    return true;
-                }
-            }
             break;
+        }
+
+        // Forward each ready channel before reading another one into the same buffer.
+        for (int descriptor : rsp)
+        {
+            char buf[4096];
+            ssize_t rsize = spawner->read(descriptor,buf,sizeof(buf));
+            if (rsize<0)
+            {
+                out->writeEOF(false);
+                return false;
+            }
+            if (!rsize)
+            {
+                continue;
+            }
+
+            Status cur = out->writeFullStream(buf,rsize,wrStatUpd);
+            if (!cur.succeed || cur.finish)
+            {
+                out->writeEOF(cur.succeed);
+                return cur.succeed;
+            }
         }
     }
 
-   spawner->waitUntilProcessEnds();
-   return true;
+    spawner->waitUntilProcessEnds();
+    out->writeEOF(true);
+    return true;
 }
 
 Mantids::Memory::Streams::StreamableObject::Status Mantids::Memory::Streams::StreamableProcess::write(const void *buf, const size_t &count, Status &wrStatUpd)
