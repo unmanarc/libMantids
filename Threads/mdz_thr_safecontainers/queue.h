@@ -5,6 +5,7 @@
 #include <atomic>
 #include <mutex>
 #include <condition_variable>
+#include <cstdint>
 
 namespace Mantids { namespace Threads { namespace Safe {
 
@@ -15,11 +16,13 @@ template <class T>
 class Queue
 {
 public:
+    /** @brief Create an owning queue with the default item limit. */
     Queue()
     {
         maxItems = &localMaxItems;
         localMaxItems = 0xFFFFFFFF;
     }
+    /** @brief Delete remaining items after all queue users have finished. */
     ~Queue()
     {
         std::unique_lock<std::mutex> lock(mQueue);
@@ -31,7 +34,7 @@ public:
     }
     /**
      * @brief setMaxItemsAsExternalPointer Set Max Queue Items as External Pointer
-     * @param maxItems Max Queue Items Pointer.
+     * @param maxItems Max Queue Items Pointer, or null to use the local limit.
      */
     void setMaxItemsAsExternalPointer(std::atomic<size_t> * maxItems);
     /**
@@ -52,7 +55,7 @@ public:
      */
     bool push(T * item ,const uint32_t & tmout_msecs = 100000);
     /**
-     * @brief pop Pop the item, you should delete/remove it after using "destroyItem" function
+     * @brief pop Pop an item, transferring ownership to the caller.
      * @param tmout_msecs Timeout in milliseconds if the queue is empty (default: 100 seconds), or zero if you don't want to wait
      * @return the first item in the queue
      */
@@ -76,18 +79,24 @@ private:
 template<class T>
 void Queue<T>::setMaxItemsAsExternalPointer(std::atomic<size_t> *maxItems)
 {
-    this->maxItems = maxItems;
+    std::unique_lock<std::mutex> lock(mQueue);
+    this->maxItems = maxItems ? maxItems : &localMaxItems;
+    // Synchronize pointer changes with wait predicates and wake blocked producers.
+    condNotFull.notify_all();
 }
 
 template<class T>
 void Queue<T>::setMaxItems(const size_t &maxItems)
 {
+    std::unique_lock<std::mutex> lock(mQueue);
     (*this->maxItems) = maxItems;
+    condNotFull.notify_all();
 }
 
 template<class T>
 size_t Queue<T>::getMaxItems()
 {
+    std::unique_lock<std::mutex> lock(mQueue);
     return *maxItems;
 }
 
@@ -95,12 +104,10 @@ template<class T>
 bool Queue<T>::push(T *item, const uint32_t &tmout_msecs)
 {
     std::unique_lock<std::mutex> lock(mQueue);
-    while (_queue.size()>=*maxItems)
+    // A predicate keeps one deadline even when notifications do not free space.
+    if (!condNotFull.wait_for(lock, std::chrono::milliseconds(tmout_msecs), [this]{ return _queue.size() < *maxItems; }))
     {
-        if ( tmout_msecs == 0 )
-            return false;
-        if (condNotFull.wait_for(lock, std::chrono::milliseconds(tmout_msecs)) == std::cv_status::timeout)
-            return false;
+        return false;
     }
     _queue.push(item);
     lock.unlock();
@@ -112,12 +119,9 @@ template<class T>
 T *Queue<T>::pop(const uint32_t &tmout_msecs)
 {
     std::unique_lock<std::mutex> lock(mQueue);
-    while (_queue.empty())
+    if (!condNotEmpty.wait_for(lock, std::chrono::milliseconds(tmout_msecs), [this]{ return !_queue.empty(); }))
     {
-        if ( tmout_msecs == 0 )
-            return nullptr;
-        if (condNotEmpty.wait_for(lock, std::chrono::milliseconds(tmout_msecs)) == std::cv_status::timeout)
-            return nullptr;
+        return nullptr;
     }
     T * r = _queue.front();
     _queue.pop();

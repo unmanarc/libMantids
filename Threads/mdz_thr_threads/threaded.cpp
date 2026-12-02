@@ -12,6 +12,8 @@ Threaded::Threaded()
 
     running = false;
     destroyOnExit = true;
+    detached = false;
+    threadRet = 0;
 }
 
 Threaded::~Threaded()
@@ -21,22 +23,46 @@ Threaded::~Threaded()
 
 void Threaded::start()
 {
-    xThread = std::thread(Threaded::bgRunner, this);
+    if (xThread.joinable() || detached || thrRunner == nullptr)
+    {
+        return;
+    }
+    // Publish the running state before the new thread can be observed.
+    running = true;
+    try
+    {
+        xThread = std::thread(Threaded::bgRunner, this);
+    }
+    catch (...)
+    {
+        running = false;
+        throw;
+    }
 }
 
 void Threaded::stop()
 {
-    thrStopper(objStopper);
+    if (thrStopper != nullptr)
+    {
+        thrStopper(objStopper);
+    }
 }
 
 void Threaded::join()
 {
-    xThread.join();
+    if (xThread.joinable())
+    {
+        xThread.join();
+    }
 }
 
 void Threaded::detach()
 {
-    xThread.detach();
+    if (xThread.joinable())
+    {
+        xThread.detach();
+        detached = true;
+    }
 }
 
 void Threaded::setThreadRunner(void (*thrRunner)(void *), void *obj)
@@ -59,11 +85,24 @@ void Threaded::bgRunner(Threaded *t)
 void Threaded::execRun()
 {
     running = true;
-    thrRunner(objRunner);
+    if (thrRunner != nullptr)
+    {
+        thrRunner(objRunner);
+    }
     running = false;
 }
 
 bool Threaded::isRunning() const
 {
     return running;
+}
+
+bool Threaded::getDestroyOnExit() const
+{
+    return destroyOnExit;
+}
+
+void Threaded::setDestroyOnExit(bool value)
+{
+    destroyOnExit = value;
 }

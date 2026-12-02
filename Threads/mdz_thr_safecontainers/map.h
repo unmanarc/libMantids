@@ -18,16 +18,24 @@ template <class T>
 class Map
 {
 public:
+    /** @brief Create an empty map of owned items. */
     Map() {}
 
+    /** @brief Return the keys currently stored in the map. */
     std::set<T> getKeys();
 
+    /** @brief Check whether the key is present, including an item being removed. */
     bool checkElement( const T & key );
+    /** @brief Insert a non-null item, taking ownership only on success. */
     bool addElement( const T & key, MapItem * element );
+    /** @brief Acquire a reader reference unless the item is being removed. */
     MapItem * openElement(const T & key);
+    /** @brief Release a previously acquired reader reference. */
     bool releaseElement(const T & key);
+    /** @brief Stop readers, wait for their references, and destroy the item. */
     bool destroyElement(const T & key);
 
+    /** @brief Wait until every item has been removed. */
     void waitForEmpty();
 
 private:
@@ -54,7 +62,10 @@ std::set<T> Map<T>::getKeys()
 {
     std::unique_lock<std::mutex> lock(mutex_xMap);
     std::set<T> ret;
-    for (const auto & i : xMap) ret.insert(i.first);
+    for (const auto & i : xMap)
+    {
+        ret.insert(i.first);
+    }
     return ret;
 }
 
@@ -69,7 +80,7 @@ template<class T>
 bool Map<T>::addElement(const T &key, MapItem *element)
 {
     std::unique_lock<std::mutex> lock(mutex_xMap);
-    if (xMap.find(key) == xMap.end())
+    if (element != nullptr && xMap.find(key) == xMap.end())
     {
         xMap[key].rdElement = element;
         return true;
@@ -99,7 +110,9 @@ bool Map<T>::releaseElement(const T &key)
     if (xMap.find(key) != xMap.end())
     {
         if (xMap[key].readers==0)
+        {
             throw std::runtime_error("Invalid close on Mutex MAP");
+        }
 
         xMap[key].readers--;
         // if no more readers... emit the signal to notify it:
@@ -124,18 +137,24 @@ bool Map<T>::destroyElement(const T &key)
         MapItem * delElement = xMap[key].rdElement;
         xMap[key].rdElement = nullptr;
 
-        for (;xMap[key].readers != 0;)
+        if (xMap[key].readers != 0)
         {
+            // Call user code without the map lock: it may release readers itself.
+            lock.unlock();
             delElement->stopReaders();
-            // unlock and retake the lock until signal is emited.
-            xMap[key].cond_zeroReaders.wait(lock);
+            lock.lock();
+            xMap[key].cond_zeroReaders.wait(lock, [this, &key]{ return xMap[key].readers == 0; });
         }
 
-        // Now is time to delete and remove.
+        // Destructors can also access the map. Keep the key reserved until done.
+        lock.unlock();
         delete delElement;
+        lock.lock();
         xMap.erase(key);
         if (xMap.empty())
-            cond_zeroMaps.notify_one();
+        {
+            cond_zeroMaps.notify_all();
+        }
         return true;
     }
     return false;

@@ -1,6 +1,7 @@
 #include "garbagecollector.h"
 #include <errno.h>
 #include <iostream>
+#include <string>
 
 using namespace Mantids::Threads;
 
@@ -13,13 +14,22 @@ GarbageCollector::GarbageCollector(const uint32_t &periodMS)
     gcFinished = false;
     gcThreadStatus = -1;
     gcPeriodMS = periodMS;
+    gcRunner = nullptr;
+    obj = nullptr;
 }
 
 void GarbageCollector::startGC(void (*gcRunner)(void *), void *obj, const char *threadName)
 {
+    std::unique_lock<std::mutex> lock(mutex_endNotificationLoop);
+    if (xThreadGC.joinable() || gcFinished || gcRunner == nullptr)
+    {
+        return;
+    }
     this->gcRunner = gcRunner;
     this->obj = obj;
-    xThreadGC = std::thread(bgGCLoop,this,threadName);
+    // The caller's thread name can disappear before the worker starts.
+    const std::string name = threadName ? threadName : "GC:Generic";
+    xThreadGC = std::thread([this, name]{ bgGCLoop(this, name.c_str()); });
 }
 
 GarbageCollector::~GarbageCollector()
@@ -30,7 +40,10 @@ GarbageCollector::~GarbageCollector()
     lock.unlock();
 
     //std::cout << "finished and notified... GC " << &gcRunner << std::endl << std::flush;
-    xThreadGC.join();
+    if (xThreadGC.joinable())
+    {
+        xThreadGC.join();
+    }
     //std::cout << "deleting GC here." << std::endl << std::flush;
 }
 
@@ -41,7 +54,7 @@ void GarbageCollector::loopGC()
 
     while(!gcFinished)
     {
-        if (cond_endNotification.wait_for(lock,Ms(gcPeriodMS)) == std::cv_status::timeout)
+        if (!cond_endNotification.wait_for(lock,Ms(gcPeriodMS), [this]{ return gcFinished; }) && gcRunner != nullptr)
         {
            // std::cout << "running gc" << std::endl << std::flush;
             gcRunner(obj);

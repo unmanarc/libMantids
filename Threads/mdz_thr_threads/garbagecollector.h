@@ -11,15 +11,21 @@ namespace Mantids { namespace Threads {
 class GarbageCollector
 {
 public:
+    /** @brief Initialize an idle collector with a period in milliseconds. */
     GarbageCollector(const uint32_t &periodMS = 3000);
+    /** @brief Start a non-null collector callback once, copying the thread name. */
     void startGC(void (*gcRunner)(void *obj), void *obj, const char * threadName = "GC:Generic");
 
+    /** @brief Stop the loop and join its thread if started. */
     virtual ~GarbageCollector();
 
+    /** @brief Run periodic collection until destruction requests termination. */
     void loopGC();
+    /** @brief Set the period used by subsequent collection waits. */
     void setGCPeriodMS(const uint32_t & msecs);
 
 private:
+    /** @brief Name the worker and enter the collection loop. */
     static void bgGCLoop(GarbageCollector * threadClass, const char * threadName);
 
     int gcThreadStatus;

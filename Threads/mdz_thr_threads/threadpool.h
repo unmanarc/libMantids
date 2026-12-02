@@ -8,6 +8,8 @@
 #include <queue>
 #include <map>
 #include <condition_variable>
+#include <cstdint>
+#include <vector>
 
 namespace Mantids { namespace Threads {
 
@@ -24,12 +26,14 @@ public:
 
     struct Task
     {
+        /** @brief Create an empty task, used to signal shutdown to consumers. */
         Task()
         {
             task = nullptr;
             data = nullptr;
         }
 
+        /** @brief Check for the empty shutdown task. */
         bool isNull()
         {
             return task == nullptr && data == nullptr;
@@ -41,6 +45,7 @@ public:
 
     struct TasksQueue
     {
+        /** @brief Initialize an empty task queue. */
         TasksQueue()
         {
             init=true;
@@ -54,15 +59,17 @@ public:
      * @brief ThreadPool Initialize thread pool
      * @param threadsCount concurrent threads initialized
      * @param taskQueues available queues
+     * @throws std::invalid_argument if taskQueues is zero.
      */
     ThreadPool(uint32_t threadsCount = 52, uint32_t taskQueues = 36);
+    /** @brief Stop the pool and join all started workers after queued work finishes. */
     ~ThreadPool();
     /**
-     * @brief start Start task consumer threads
+     * @brief start Start task consumer threads once, unless already stopped.
      */
     void start();
     /**
-     * @brief stop Terminate to process current tasks and stop task consumer threads (also called from destructor)
+     * @brief stop Reject new tasks, wake waiters, and let consumers drain queued tasks.
      */
     void stop();
     /**
@@ -72,7 +79,7 @@ public:
      * @param timeoutMS timeout if insertion queue is full
      * @param key key used to determine the priority schema
      * @param priority value between (0-1] to determine how many queues are available for insertion
-     * @return true if inserted, false if timed out or during stop
+     * @return true if inserted, false if timed out, stopped, or task/priority is invalid.
      */
     bool pushTask( void (*task)(void *), void * data , uint32_t timeoutMS = static_cast<uint32_t>(-1), const float & priority=0.5, const std::string & key = "");
     /**
@@ -92,9 +99,12 @@ public:
 
 private:
 
+    /** @brief Execute tasks until shutdown leaves no queued work. */
     static void taskProcessor(ThreadPool * tp);
 
+    /** @brief Pick a queue under mutexQueues using the key and clamped priority. */
     size_t getRandomQueueByKey(const std::string & key, const float & priority);
+    /** @brief Find a nonempty queue under mutexQueues, or return null. */
     TasksQueue * getRandomTaskQueueWithElements(  );
 
     // TERMINATION:
