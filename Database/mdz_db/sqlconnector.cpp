@@ -4,6 +4,23 @@
 
 using namespace Mantids::Database;
 
+namespace DatabaseInternals {
+
+/** @brief Release inputs when no query could be created to take ownership. */
+static void destroyUnboundInputVars(const std::map<std::string,Mantids::Memory::Abstract::Var *> &vars)
+{
+    std::set<Mantids::Memory::Abstract::Var *> values;
+    for (const auto &value : vars)
+    {
+        values.insert(value.second);
+    }
+    for (auto *value : values)
+    {
+        delete value;
+    }
+}
+}
+
 SQLConnector::SQLConnector()
 {
     maxQueryLockMilliseconds = 10000;
@@ -14,6 +31,11 @@ SQLConnector::SQLConnector()
 }
 
 SQLConnector::~SQLConnector()
+{
+    finalizeQueries();
+}
+
+void SQLConnector::finalizeQueries()
 {
     std::unique_lock<std::mutex> lock(this->mtQuerySet);
     // Disable new queries.
@@ -62,8 +84,18 @@ std::string SQLConnector::getDBFilePath() const
 
 Query *SQLConnector::createQuery(eQueryPTRErrors *error)
 {
+    // Keep the error deterministic even when the driver's factory fails.
+    eQueryPTRErrors localError = QUERY_UNINITIALIZED;
+    if (!error)
+    {
+        error = &localError;
+    }
+    *error = QUERY_UNINITIALIZED;
     Query * query = createQuery0();
-    if (!query) return nullptr;
+    if (!query)
+    {
+        return nullptr;
+    }
 
     if (!attachQuery(query))
     {
@@ -102,13 +134,15 @@ void SQLConnector::detachQuery(Query *query)
 
     // Each time the queryset is empty, emit the proper signal.
     if (querySet.empty())
+    {
         cvEmptyQuerySet.notify_all();
+    }
 }
 
 bool SQLConnector::query(std::string *lastError, const std::string &preparedQuery, const std::map<std::string, Memory::Abstract::Var *> &inputVars)
 {
     auto i = qInsert(preparedQuery,inputVars);
-    if (!(i->getResultsOK()))
+    if (!(i->getResultsOK()) && lastError)
     {
         *lastError = i->getErrorString();
     }
@@ -126,7 +160,10 @@ std::shared_ptr<SQLConnector::QueryInstance> SQLConnector::qSelect(const std::st
     std::shared_ptr<SQLConnector::QueryInstance> q = createQuerySharedPTR();
 
     if (q->error != QUERY_READY_OK)
+    {
+        DatabaseInternals::destroyUnboundInputVars(inputVars);
         return q;
+    }
 
     if (q->query->setPreparedSQLQuery(preparedQuery,inputVars))
     {
@@ -136,10 +173,14 @@ std::shared_ptr<SQLConnector::QueryInstance> SQLConnector::qSelect(const std::st
             return q;
         }
         else
+        {
             q->error = QUERY_ERRORBINDINGRESULTVARS;
+        }
     }
     else
+    {
         q->error = QUERY_ERRORBINDINGINPUTVARS;
+    }
     return q;
 }
 
@@ -148,15 +189,27 @@ std::shared_ptr<SQLConnector::QueryInstance> SQLConnector::qInsert(const std::st
     std::shared_ptr<SQLConnector::QueryInstance> q = createQuerySharedPTR();
 
     if (q->error != QUERY_READY_OK)
+    {
+        DatabaseInternals::destroyUnboundInputVars(inputVars);
         return q;
+    }
 
     if (q->query->setPreparedSQLQuery(preparedQuery,inputVars))
     {
-        q->error = q->query->exec(Query::EXEC_TYPE_INSERT) ?  QUERY_RESULTS_OK : QUERY_RESULTS_FAILED;
-        return q;
+        if (q->query->bindResultVars(resultVars))
+        {
+            q->error = q->query->exec(Query::EXEC_TYPE_INSERT) ? QUERY_RESULTS_OK : QUERY_RESULTS_FAILED;
+            return q;
+        }
+        else
+        {
+            q->error = QUERY_ERRORBINDINGRESULTVARS;
+        }
     }
     else
+    {
         q->error = QUERY_ERRORBINDINGINPUTVARS;
+    }
 
     return q;
 }
@@ -165,7 +218,9 @@ bool SQLConnector::attachQuery(Query *query)
 {
     std::unique_lock<std::mutex> lock(this->mtQuerySet);
     if (finalized)
+    {
         return false;
+    }
     querySet.insert(query);
     return true;
 }
@@ -199,7 +254,9 @@ bool SQLConnector::reconnect(unsigned int magic)
         {
             connected = connect0();
             if (!connected)
+            {
                 sleep(reconnectSleepSeconds);
+            }
         }
         return connected;
     }

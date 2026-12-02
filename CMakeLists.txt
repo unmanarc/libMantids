@@ -45,7 +45,7 @@ ADD_SUBDIRECTORY(Memory)
 ADD_SUBDIRECTORY(Database)
 ADD_SUBDIRECTORY(Network)
 ADD_SUBDIRECTORY(Protocols)
-if (LIBMANTIDS_BUILD_HTTP_TESTS OR LIBMANTIDS_BUILD_MEMORY_TESTS)
+if (LIBMANTIDS_BUILD_HTTP_TESTS OR LIBMANTIDS_BUILD_MEMORY_TESTS OR LIBMANTIDS_BUILD_DATABASE_TESTS)
     enable_testing()
 endif()
 ADD_SUBDIRECTORY(Auth)
@@ -53,6 +53,9 @@ ADD_SUBDIRECTORY(Program)
 ADD_SUBDIRECTORY(RPC)
 #ADD_SUBDIRECTORY(devel)
 ADD_SUBDIRECTORY(extras)
+if (LIBMANTIDS_BUILD_DATABASE_TESTS)
+    ADD_SUBDIRECTORY(Database/tests)
+endif()
 #############################################################################################################################
 
 #############################################################################################################################

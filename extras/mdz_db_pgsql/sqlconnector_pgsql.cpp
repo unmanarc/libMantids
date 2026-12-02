@@ -9,21 +9,30 @@ SQLConnector_PostgreSQL::SQLConnector_PostgreSQL()
     conn = nullptr;
     port = 5432;
     uConnectionTimeout = 10;
+    psqlEscapeError = 0;
 }
 
 SQLConnector_PostgreSQL::~SQLConnector_PostgreSQL()
 {
+    finalizeQueries();
     if (conn)
+    {
         PQfinish(conn);
+    }
 }
 
 bool SQLConnector_PostgreSQL::isOpen()
 {
-    if (!conn) return false;
+    if (!conn)
+    {
+        return false;
+    }
     std::shared_ptr<SQLConnector::QueryInstance> i = qSelect("SELECT 1;", {},{} );
     if (i->getResultsOK())
+    {
         return i->query->step();
-    return true;
+    }
+    return false;
 }
 
 void SQLConnector_PostgreSQL::getDatabaseConnector(Query_PostgreSQL *query)
@@ -36,9 +45,13 @@ bool SQLConnector_PostgreSQL::dbTableExist(const std::string &table)
     std::string realTableName;
 
     if (memchr(table.c_str(),'.',table.size()))
+    {
         realTableName = table;
+    }
     else
+    {
         realTableName = "public." + table;
+    }
 
     // Select Query:
     std::shared_ptr<SQLConnector::QueryInstance> i = qSelect("SELECT to_regclass(:table);",
@@ -60,11 +73,12 @@ bool SQLConnector_PostgreSQL::dbTableExist(const std::string &table)
 std::string SQLConnector_PostgreSQL::getEscaped(const std::string &v)
 {
     if (!conn)
+    {
         return "";
-    char cEscaped[(2 * v.size())+1];
-    PQescapeStringConn(conn, cEscaped, v.c_str(), v.size(), &psqlEscapeError);
-    cEscaped[(2 * v.size())] = 0;
-    return cEscaped;
+    }
+    std::vector<char> escaped(2*v.size()+1);
+    size_t length = PQescapeStringConn(conn,escaped.data(),v.c_str(),v.size(),&psqlEscapeError);
+    return std::string(escaped.data(),length);
 }
 
 bool SQLConnector_PostgreSQL::connect0()
@@ -86,7 +100,10 @@ bool SQLConnector_PostgreSQL::connect0()
     destroyArray(ccValues);
 
     if (!conn)
+    {
+        lastSQLError = "Unable to allocate PostgreSQL connection.";
         return false;
+    }
 
     if (conn)
     {
@@ -96,6 +113,7 @@ bool SQLConnector_PostgreSQL::connect0()
         }
         else
         {
+            lastSQLError = PQerrorMessage(conn);
             PQfinish(conn);
             conn = nullptr;
         }
@@ -108,10 +126,19 @@ void SQLConnector_PostgreSQL::fillConnectionArray()
 {
     connectionValues.clear();
 
-    if (dbName.size()) connectionValues["dbname"] = dbName;
-    if (host.size()) connectionValues["hostname"] = host;
+    if (dbName.size())
+    {
+        connectionValues["dbname"] = dbName;
+    }
+    if (host.size())
+    {
+        connectionValues["host"] = host;
+    }
 
-    if (port!=5432) connectionValues["port"] = port;
+    if (port!=5432)
+    {
+        connectionValues["port"] = std::to_string(port);
+    }
 
     if (!auth.getUser().empty())
     {
@@ -119,10 +146,16 @@ void SQLConnector_PostgreSQL::fillConnectionArray()
         connectionValues["password"] = auth.getPass();
     }
 
-    connectionValues["connect_timeout"] = uConnectionTimeout;
+    connectionValues["connect_timeout"] = std::to_string(uConnectionTimeout);
 
-    if (sConnectionOptions.size()) connectionValues["options"] = sConnectionOptions;
-    if (sConnectionSSLMode.size()) connectionValues["sslmode"] = sConnectionSSLMode;
+    if (sConnectionOptions.size())
+    {
+        connectionValues["options"] = sConnectionOptions;
+    }
+    if (sConnectionSSLMode.size())
+    {
+        connectionValues["sslmode"] = sConnectionSSLMode;
+    }
 
 }
 

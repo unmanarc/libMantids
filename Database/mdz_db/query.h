@@ -19,15 +19,21 @@ public:
         EXEC_TYPE_INSERT
     };
 
+    /** @brief Initialize an unbound query with empty result counters. */
     Query();
+    /** @brief Release owned inputs, temporary buffers and the connector lock. */
     virtual ~Query();
 
     // Internal functions (don't use):
+    /** @brief Attach the connector and acquire its lock within the requested timeout. */
     bool setSqlConnector(void *value, std::timed_mutex * mtDatabaseLock, const uint64_t & milliseconds);
 
     // Query Prepare:
+    /** @brief Set SQL text and transfer ownership of the supplied input variables. */
     bool setPreparedSQLQuery(const std::string &value, const std::map<std::string,Memory::Abstract::Var *> & vars = {} );
+    /** @brief Take ownership of non-null input variables and bind them once. */
     bool bindInputVars(const std::map<std::string, Memory::Abstract::Var *> &vars);
+    /** @brief Bind caller-owned, non-null output variables once. */
     bool bindResultVars(const std::vector<Memory::Abstract::Var *> & vars);   
     bool getFetchLastInsertRowID() const;
     void setFetchLastInsertRowID(bool value);
@@ -41,6 +47,7 @@ public:
     // GET ROW FROM SELECT Results:
     bool step();
 
+    /** @brief Return the current row's null flag, or true for an unavailable column. */
     bool getIsNull(const size_t & column);
     unsigned long long getLastInsertRowID() const;
 
@@ -67,12 +74,15 @@ protected:
     virtual bool postBindInputVars() { return true; }
     virtual bool postBindResultVars() { return true; }
 
+    /** @brief Replace the first complete named parameter outside SQL quotes and comments. */
     bool replaceFirstKey(std::string &sqlQuery, std::list<std::string> &keysIn, std::vector<std::string> &keysOutByPos, const std::string replaceBy);
 
     std::string *createDestroyableStringForInput(const std::string &str);
+    /** @brief Release all temporary input strings; repeated cleanup is supported. */
     void clearDestroyableStringsForInput();
 
     std::string *createDestroyableStringForResults(const std::string &str);
+    /** @brief Release temporary result strings before fetching another row. */
     void clearDestroyableStringsForResults();
 
     // Query:

@@ -1,8 +1,18 @@
 #include "query.h"
 #include "sqlconnector.h"
 #include <stdexcept>
+#include <locale>
 
 using namespace Mantids::Database;
+
+namespace DatabaseInternals {
+
+/** @brief Identify ASCII characters that continue an SQL parameter name. */
+static bool isIdentifierCharacter(char value)
+{
+    return std::isalnum(value,std::locale::classic()) || value=='_' || value=='$';
+}
+}
 
 Query::Query()
 {
@@ -20,15 +30,16 @@ Query::Query()
 
 Query::~Query()
 {
-    if (sqlConnector)
-    {
-        // Detach me from the SQL connector...
-        ((SQLConnector *)sqlConnector)->detachQuery(this);
-    }
-
     // Destroy Input Vars...
+    std::set<Memory::Abstract::Var *> ownedVars;
     for (auto & i : InputVars)
-        delete i.second;
+    {
+        ownedVars.insert(i.second);
+    }
+    for (auto *value : ownedVars)
+    {
+        delete value;
+    }
 
     InputVars.clear();
 
@@ -36,7 +47,15 @@ Query::~Query()
     clearDestroyableStringsForResults();
 
     if (mtDatabaseLock)
+    {
         mtDatabaseLock->unlock();
+    }
+
+    // Detach last: the connector must outlive all cleanup and its database lock.
+    if (sqlConnector)
+    {
+        ((SQLConnector *)sqlConnector)->detachQuery(this);
+    }
 }
 
 bool Query::setPreparedSQLQuery(const std::string &value, const std::map<std::string, Memory::Abstract::Var *> &vars)
@@ -44,28 +63,56 @@ bool Query::setPreparedSQLQuery(const std::string &value, const std::map<std::st
     query = value;
 
     if (!bindInputVars(vars))
+    {
         return false;
+    }
 
     return true;
 }
 
 bool Query::bindInputVars(const std::map<std::string, Mantids::Memory::Abstract::Var *> &vars)
 {
-    if (vars.empty()) return true;
+    if (vars.empty())
+    {
+        return true;
+    }
     if (bBindInputVars)
+    {
         throw std::runtime_error("Don't call bindInputVars twice.");
+    }
     bBindInputVars = true;
     InputVars = vars;
+    for (const auto &value : InputVars)
+    {
+        if (!value.second)
+        {
+            lastSQLError = "Null input variable pointer.";
+            return false;
+        }
+    }
     return postBindInputVars();
 }
 
 bool Query::bindResultVars(const std::vector<Mantids::Memory::Abstract::Var *> &vars)
 {
-    if (vars.empty()) return true;
+    if (vars.empty())
+    {
+        return true;
+    }
     if (bBindResultVars)
+    {
         throw std::runtime_error("Don't call bindResultVars twice.");
+    }
     bBindResultVars = true;
     resultVars = vars;
+    for (auto *value : resultVars)
+    {
+        if (!value)
+        {
+            lastSQLError = "Null result variable pointer.";
+            return false;
+        }
+    }
     return postBindResultVars();
 }
 
@@ -108,7 +155,7 @@ bool Query::step()
 
 bool Query::getIsNull(const size_t &column)
 {
-    if ((column+1) > isNull.size())
+    if (column >= isNull.size())
     {
         return true;
     }
@@ -117,37 +164,120 @@ bool Query::getIsNull(const size_t &column)
 
 bool Query::replaceFirstKey(std::string &sqlQuery, std::list<std::string> &keysIn, std::vector<std::string> &keysOutByPos, const std::string replaceBy)
 {
-    std::list<std::string> toDelete;
-
-    // Check who is the first key.
-    std::size_t firstKeyPos = std::string::npos;
-    std::string firstKeyFound;
-
-    for ( auto & key : keysIn )
+    const std::string driver = sqlConnector ? ((SQLConnector *)sqlConnector)->driverName() : "";
+    for (size_t pos=0; pos<sqlQuery.size(); pos++)
     {
-        std::size_t pos = sqlQuery.find(key);
-        if (pos!=std::string::npos)
+        const char character = sqlQuery[pos];
+        // Quoted SQL and comments cannot contain bind parameters.
+        if (character=='\'' || character=='"' || character=='`' || (character=='[' && driver=="SQLITE3"))
         {
-            if (pos <= firstKeyPos)
+            const char closing = character=='[' ? ']' : character;
+            // Backticks delimit identifiers; backslashes do not escape their closing quote.
+            const bool backslash = (driver=="MARIADB" && character!='`') ||
+                    (character=='\'' && pos>0 && (sqlQuery[pos-1]=='E' || sqlQuery[pos-1]=='e') &&
+                     (pos==1 || !DatabaseInternals::isIdentifierCharacter(sqlQuery[pos-2])));
+            while (++pos<sqlQuery.size())
             {
-                firstKeyPos = pos;
+                if (backslash && sqlQuery[pos]=='\\' && pos+1<sqlQuery.size())
+                {
+                    pos++;
+                }
+                else if (sqlQuery[pos]==closing)
+                {
+                    if (pos+1<sqlQuery.size() && sqlQuery[pos+1]==closing)
+                    {
+                        pos++;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        // MariaDB requires whitespace or a control character after a double dash.
+        const bool dashComment = sqlQuery.compare(pos,2,"--")==0 &&
+                (driver!="MARIADB" || pos+2==sqlQuery.size() ||
+                 std::isspace(sqlQuery[pos+2],std::locale::classic()) ||
+                 std::iscntrl(sqlQuery[pos+2],std::locale::classic()));
+        if (dashComment || (character=='#' && driver=="MARIADB"))
+        {
+            pos = sqlQuery.find_first_of("\r\n",pos);
+            if (pos==std::string::npos)
+            {
+                break;
+            }
+            continue;
+        }
+        if (sqlQuery.compare(pos,2,"/*")==0)
+        {
+            size_t depth = 1;
+            pos += 2;
+            while (pos<sqlQuery.size() && depth)
+            {
+                if (sqlQuery.compare(pos,2,"*/")==0)
+                {
+                    depth--;
+                    pos += 2;
+                }
+                else if (driver=="PGSQL" && sqlQuery.compare(pos,2,"/*")==0)
+                {
+                    depth++;
+                    pos += 2;
+                }
+                else
+                {
+                    pos++;
+                }
+            }
+            pos--;
+            continue;
+        }
+        // PostgreSQL dollar-quoted strings may contain ordinary quote characters.
+        if (character=='$' && driver=="PGSQL")
+        {
+            const size_t end = sqlQuery.find('$',pos+1);
+            if (end!=std::string::npos && sqlQuery.find_first_not_of(
+                        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",pos+1)>=end)
+            {
+                const std::string delimiter = sqlQuery.substr(pos,end-pos+1);
+                const size_t closing = sqlQuery.find(delimiter,end+1);
+                if (closing==std::string::npos)
+                {
+                    break;
+                }
+                pos = closing+delimiter.size()-1;
+                continue;
+            }
+        }
+
+        std::string firstKeyFound;
+        for (const auto &key : keysIn)
+        {
+            if (key.empty() || key==replaceBy || sqlQuery.compare(pos,key.size(),key)!=0)
+            {
+                continue;
+            }
+            const size_t end = pos+key.size();
+            if ((pos>0 && (DatabaseInternals::isIdentifierCharacter(sqlQuery[pos-1]) ||
+                           (key[0]==':' && sqlQuery[pos-1]==':'))) ||
+                    (end<sqlQuery.size() && DatabaseInternals::isIdentifierCharacter(key.back()) &&
+                     DatabaseInternals::isIdentifierCharacter(sqlQuery[end])))
+            {
+                continue;
+            }
+            if (key.size()>firstKeyFound.size())
+            {
                 firstKeyFound = key;
             }
         }
-        else
-            toDelete.push_back( key );
-    }
-
-    // not used needles will be deleted.
-    for ( auto & needle : toDelete )
-        keysIn.remove(needle);
-
-    // If there is a key, replace.
-    if (firstKeyPos!=std::string::npos)
-    {
-        keysOutByPos.push_back(firstKeyFound);
-        sqlQuery.replace(firstKeyPos, firstKeyFound.length(), replaceBy);
-        return true;
+        if (!firstKeyFound.empty())
+        {
+            keysOutByPos.push_back(firstKeyFound);
+            sqlQuery.replace(pos,firstKeyFound.size(),replaceBy);
+            return true;
+        }
     }
     return false;
 }
@@ -163,7 +293,11 @@ std::string *Query::createDestroyableStringForInput(const std::string &str)
 void Query::clearDestroyableStringsForInput()
 {
     // Destroy strings.
-    for (auto * i : destroyableStringsForInput) delete i;
+    for (auto * i : destroyableStringsForInput)
+    {
+        delete i;
+    }
+    destroyableStringsForInput.clear();
 }
 
 std::string *Query::createDestroyableStringForResults(const std::string &str)
@@ -177,7 +311,10 @@ std::string *Query::createDestroyableStringForResults(const std::string &str)
 void Query::clearDestroyableStringsForResults()
 {
     // Destroy strings.
-    for (auto * i : destroyableStringsForResults) delete i;
+    for (auto * i : destroyableStringsForResults)
+    {
+        delete i;
+    }
     destroyableStringsForResults.clear();
 }
 
@@ -198,11 +335,15 @@ bool Query::setSqlConnector(void *value, std::timed_mutex *mtDatabaseLock, const
 
     // Adquire the lock here (some DB's can only handle one query at time)
     if (milliseconds == 0)
+    {
         mtDatabaseLock->lock();
+    }
     else
     {
         if (mtDatabaseLock->try_lock_for( std::chrono::milliseconds(milliseconds) ))
+        {
             return true;
+        }
         else
         {
             // No need to unlock at the end...

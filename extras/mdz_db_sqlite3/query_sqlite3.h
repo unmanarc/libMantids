@@ -20,7 +20,9 @@ public:
     bool sqlite3IsDone() const;
 protected:
     // Direct Query:
+    /** @brief Prepare a statement, check bindings and execute non-row commands. */
     bool exec0(const ExecType & execType, bool recursion) override;
+    /** @brief Fetch a row without restarting exhausted statements and report step errors. */
     bool step0() override;
 
 private:

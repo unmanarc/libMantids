@@ -19,6 +19,7 @@ class SQLConnector
 {
 public:
     SQLConnector();
+    /** @brief Wait until all attached queries have finished releasing resources. */
     virtual ~SQLConnector();
 
     enum eQueryPTRErrors
@@ -50,7 +51,9 @@ public:
         ~QueryInstance()
         {
             if (query)
+            {
                 delete query;
+            }
             query = nullptr;
             error = QUERY_FINISHED;
         }
@@ -128,9 +131,11 @@ public:
     // TODO: Reconnector thread / Reconnection options.
 
     // SQL Query:
+    /** @brief Create a locked query and set its status; the error pointer may be null. */
     Query * createQuery(eQueryPTRErrors * error);
     std::shared_ptr<SQLConnector::QueryInstance> createQuerySharedPTR();
 
+    /** @brief Remove a fully cleaned query and wake connector shutdown if appropriate. */
     void detachQuery( Query * query );
 
     // Fast Queries Approach (TODO: deprecate query, only work with qInsert/qSelect):
@@ -147,12 +152,9 @@ public:
      * @brief qInsert Fast Prepared Query for non-row-return statements. (update/insert/delete)
      * @param preparedQuery Prepared SQL Query String.
      * @param inputVars Input Vars for the prepared query. (abstract elements will be deleted when QueryInstance is destroyed)
-     * @param outputVars Output Vars for the step iteration.
-     * @return pair of bool and query pointer
-     *         if the query suceeed, the boolean will be true and there will be a query pointer.
-     *         if the query can't be created, the boolean will be false and the query pointer nullptr.
-     *         if the query was created, but can not be executed, the boolean is false, but the query is a valid pointer.
-     *         NOTE: when the query is a valid pointer, you should delete/destroy the query.
+     * @param resultVars Caller-owned output variables for the step iteration.
+     * @return Shared query instance containing the execution status and optional query.
+     * Input variables are also released when query creation fails.
      */
     std::shared_ptr<SQLConnector::QueryInstance> qInsert(const std::string & preparedQuery,
                                                          const std::map<std::string,Memory::Abstract::Var *> & inputVars = {},
@@ -163,12 +165,9 @@ public:
      * @brief qSelect Fast Prepared Query for row-returning statements. (select)
      * @param preparedQuery Prepared SQL Query String.
      * @param inputVars Input Vars for the prepared query. (abstract elements will be deleted when QueryInstance is destroyed)
-     * @param outputVars Output Vars for the step iteration.
-     * @return pair of bool and query pointer
-     *         if the query suceeed, the boolean will be true and there will be a query pointer.
-     *         if the query can't be created, the boolean will be false and the query pointer nullptr.
-     *         if the query was created, but can not be executed, the boolean is false, but the query is a valid pointer.
-     *         NOTE: when the query is a valid pointer, you should delete/destroy the query.
+     * @param resultVars Caller-owned output variables for the step iteration.
+     * @return Shared query instance containing the execution status and optional query.
+     * Input variables are also released when query creation fails.
      */
     std::shared_ptr<SQLConnector::QueryInstance> qSelect(const std::string & preparedQuery,
                                            const std::map<std::string,Memory::Abstract::Var *> & inputVars,
@@ -216,6 +215,9 @@ public:
     void setMaxQueryLockMilliseconds(uint64_t newMaxQueryLockMilliseconds);
 
 protected:
+    /** @brief Stop new queries and wait before a derived connector closes its database. */
+    void finalizeQueries();
+
     virtual Query * createQuery0() { return nullptr; }
     virtual bool connect0() { return false; }
 

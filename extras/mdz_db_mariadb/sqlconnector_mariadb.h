@@ -11,11 +11,13 @@ class SQLConnector_MariaDB : public SQLConnector
 {
 public:
     SQLConnector_MariaDB();
+    /** @brief Wait for active queries before closing the MariaDB connection. */
     ~SQLConnector_MariaDB();
 
     std::string driverName() { return "MARIADB"; }
 
 
+    /** @brief Return whether a probe query succeeds on the current connection. */
     bool isOpen();
 
     /**
@@ -32,6 +34,7 @@ public:
      * @return true if exist, otherwise false.
      */
     bool dbTableExist(const std::string & table);
+    /** @brief Escape a string using a dynamically sized MariaDB output buffer. */
     std::string getEscaped(const std::string &v);
 
 protected:

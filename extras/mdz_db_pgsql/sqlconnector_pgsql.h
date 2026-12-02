@@ -15,10 +15,13 @@ namespace Mantids { namespace Database {
 class SQLConnector_PostgreSQL : public SQLConnector
 {
 public:
+    /** @brief Initialize PostgreSQL defaults and the escape status. */
     SQLConnector_PostgreSQL();
+    /** @brief Wait for active queries before closing the PostgreSQL connection. */
     ~SQLConnector_PostgreSQL() override;
     std::string driverName() override { return "PGSQL"; }
 
+    /** @brief Return whether a probe query succeeds on the current connection. */
     bool isOpen() override;
     // Query:
 
@@ -37,6 +40,7 @@ public:
     bool dbTableExist(const std::string & table) override;
 
     // Escape:
+    /** @brief Escape a string using a dynamically sized PostgreSQL output buffer. */
     std::string getEscaped(const std::string &v) override;
     int getPsqlEscapeError() const;
 
@@ -48,8 +52,10 @@ public:
 
 protected:
     Query * createQuery0() override { return new Query_PostgreSQL; }
+    /** @brief Connect with the configured parameters and retain connection errors. */
     bool connect0() override;
 private:
+    /** @brief Build libpq keyword values using decimal strings for numeric options. */
     void fillConnectionArray();
 
     char ** getConnectionKeys();

@@ -15,17 +15,25 @@ SQLConnector_MariaDB::SQLConnector_MariaDB()
 
 SQLConnector_MariaDB::~SQLConnector_MariaDB()
 {
+    finalizeQueries();
     if (dbCnt)
+    {
         mysql_close(dbCnt);
+    }
 }
 
 bool SQLConnector_MariaDB::isOpen()
 {
-    if (!dbCnt) return false;
+    if (!dbCnt)
+    {
+        return false;
+    }
     std::shared_ptr<SQLConnector::QueryInstance> i = qSelect("SELECT 1;", {},{} );
     if (i->getResultsOK())
+    {
         return i->query->step();
-    return true;
+    }
+    return false;
 }
 
 void SQLConnector_MariaDB::getDatabaseConnector(Query_MariaDB *query)
@@ -36,11 +44,12 @@ void SQLConnector_MariaDB::getDatabaseConnector(Query_MariaDB *query)
 std::string SQLConnector_MariaDB::getEscaped(const std::string &v)
 {
     if (!dbCnt)
+    {
         return "";
-    char cEscaped[(2 * v.size())+1];
-    mysql_real_escape_string(dbCnt, cEscaped, v.c_str(), v.size());
-    cEscaped[(2 * v.size())] = 0;
-    return cEscaped;
+    }
+    std::vector<char> escaped(2*v.size()+1);
+    unsigned long length = mysql_real_escape_string(dbCnt,escaped.data(),v.c_str(),v.size());
+    return std::string(escaped.data(),length);
 }
 
 bool SQLConnector_MariaDB::dbTableExist(const std::string &table)
@@ -54,9 +63,13 @@ bool SQLConnector_MariaDB::dbTableExist(const std::string &table)
     {} );
 
     if (i->getResultsOK())
+    {
         return i->query->step();
+    }
     else
+    {
         return false;
+    }
 }
 
 bool SQLConnector_MariaDB::connect0()

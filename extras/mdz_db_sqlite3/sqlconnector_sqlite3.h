@@ -28,7 +28,9 @@ public:
         SQLITE3_JOURNAL_DELETE
     };
 
+    /** @brief Initialize an unopened SQLite connection and its return status. */
     SQLConnector_SQLite3();
+    /** @brief Wait for active queries before closing the SQLite connection. */
     ~SQLConnector_SQLite3() override;
 
     /**
@@ -65,6 +67,7 @@ public:
     void putDatabaseConnectorIntoQuery( Query_SQLite3 * query );
 
     bool sqlite3PragmaForeignKeys(bool on = true);
+    /** @brief Set the journal mode and consume the row returned by its pragma. */
     bool sqlite3PragmaJournalMode(const eSqlite3PragmaJournalMode & mode);
     bool sqlite3PragmaSynchronous(const eSqlite3PragmaSyncMode & mode);
 
@@ -73,6 +76,7 @@ public:
 
 protected:
     Query * createQuery0() override { return new Query_SQLite3; }
+    /** @brief Open the database and release failed connection handles. */
     bool connect0() override;
 
 private:
