@@ -196,7 +196,7 @@ public:
     /**
      * @brief runRemoteClose Run Remote Close Method
      * @param connectionKey Connection ID (this class can thread-safe handle multiple connections at time)
-     * @return Answer, or Json::nullValue if answer is not received or if timed out.
+     * @return true when the close byte was written, false if the peer is absent or writing failed.
      */
     bool runRemoteClose( const std::string &connectionKey );
 
@@ -215,6 +215,7 @@ public:
 
     //////////////////////////////////////////////////////////
     // For Internal use only:
+    /** @brief Invoke a registered method without holding the registry lock during user code. */
     json runLocalRPCMethod(const std::string & methodName, const std::string &key, const std::string & data, void *obj, const json &payload, bool * found);
 
     void setRemoteExecutionDisconnectedTries(const uint32_t &value = 10);
@@ -258,9 +259,12 @@ protected:
     virtual void eventRemoteExecutionTimedOut(const std::string &connectionKey, const std::string &methodName, const json &payload);
 
 private:
+    /** @brief Run a queued method and always release its connection reference and arguments. */
     static void executeRPCTask(void * taskData);
+    /** @brief Serialize a bounded reply, closing the connection if it cannot fit. */
     static void sendRPCAnswer(sFastRPCParameters * parameters, const std::string & answer, uint8_t execution);
 
+    /** @brief Decode a reply and wake its caller, accepting empty queue-rejection payloads. */
     int processAnswer(FastRPC_Connection *connection);
     int processQuery(Mantids::Network::Sockets::Socket_StreamBase * stream, const std::string &key, const float &priority, Threads::Sync::Mutex_Shared * mtDone, Threads::Sync::Mutex * mtSocket,
                      void * obj,const std::string & data);

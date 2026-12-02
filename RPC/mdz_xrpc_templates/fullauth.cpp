@@ -191,7 +191,7 @@ json FullAuth::accountDisable(void *, Mantids::Authentication::Manager *auth,Man
 json FullAuth::accountConfirm(void *, Mantids::Authentication::Manager *auth,Mantids::Authentication::Session *, const json &payload)
 {
     json payloadOut;
-    payloadOut["retCode"] = auth->accountDisable(JSON_ASSTRING(payload,"accountName",""), JSON_ASBOOL(payload,"disabled",false));
+    payloadOut["retCode"] = auth->accountConfirm(JSON_ASSTRING(payload,"accountName",""), JSON_ASSTRING(payload,"confirmationToken",""));
     return payloadOut;
 }
 
@@ -376,7 +376,7 @@ json FullAuth::accountBasicInfo(void *, Authentication::Manager *auth, Authentic
         }
 
         j=0;
-        for (const auto & usableAttrib : directAttribs)
+        for (const auto & usableAttrib : usableAttribs)
         {
             if (usableAttrib.appName == applicationName)
             {
@@ -801,7 +801,7 @@ json FullAuth::attribChangeDescription(void *, Mantids::Authentication::Manager 
         return payloadOut;
     }
 
-    payloadOut["retCode"] = auth->attribAccountRemove( {appName,JSON_ASSTRING(payload,"attribName","")},JSON_ASSTRING(payload,"attribDescription",""));
+    payloadOut["retCode"] = auth->attribChangeDescription( {appName,JSON_ASSTRING(payload,"attribName","")},JSON_ASSTRING(payload,"attribDescription",""));
     return payloadOut;
 }
 
@@ -990,8 +990,8 @@ json FullAuth::groupBasicInfo(void *, Authentication::Manager *auth, Authenticat
         {
             if (attrib.appName == attrib2.appName)
             {
-                payloadOut["applications"][i]["attribs"][x]["name"] = attrib.attribName;
-                payloadOut["applications"][i]["attribs"][x]["description"] = auth->attribDescription(attrib);
+                payloadOut["applications"][i]["attribs"][x]["name"] = attrib2.attribName;
+                payloadOut["applications"][i]["attribs"][x]["description"] = auth->attribDescription(attrib2);
                 x++;
             }
         }

@@ -53,6 +53,7 @@ protected:
     Protocols::HTTP::Status::eRetCode procHTTPClientContent() override;
 private:
     void sessionOpen();
+    /** @brief Release the held session reference and clear request-local session pointers. */
     void sessionRelease();
     void sessionDestroy();
 
@@ -73,11 +74,15 @@ private:
     Protocols::HTTP::Status::eRetCode procJAPI_Session_AUTHINFO();
     Protocols::HTTP::Status::eRetCode procJAPI_Session_CSRFTOKEN();
     Protocols::HTTP::Status::eRetCode procJAPI_Session_LOGIN(const Authentication & auth);
+    /** @brief Register a further factor while preserving the held session ID on failure. */
     Protocols::HTTP::Status::eRetCode procJAPI_Session_POSTLOGIN(const Authentication & auth);
+    /** @brief Validate old and new credentials before allocating the response. */
     Protocols::HTTP::Status::eRetCode procJAPI_Session_CHPASSWD(const Authentication &auth);
+    /** @brief Test the selected credential index and report the actual result. */
     Protocols::HTTP::Status::eRetCode procJAPI_Session_TESTPASSWD(const Authentication &auth);
     Protocols::HTTP::Status::eRetCode procJAPI_Session_PASSWDLIST();
 
+    /** @brief Parse and execute the supplied JSON payload, including inline HTML calls. */
     Protocols::HTTP::Status::eRetCode procJAPI_Exec( MultiAuths *extraAuths,
                                                        std::string sMethodName,
                                                        std::string sPayloadIn,

@@ -8,6 +8,7 @@ using S = std::chrono::seconds;
 
 
 
+/** @brief Send periodic pings until the RPC manager stops. */
 static void fastRPCPingerThread( FastRPC * obj )
 {
 #ifndef WIN32
@@ -41,11 +42,10 @@ FastRPC::FastRPC(uint32_t threadsCount, uint32_t taskQueues)
 FastRPC::~FastRPC()
 {
     // Set pings to cease (the current one will continue)
-    finished=true;
-
     // Notify that pings should stop now... This can take a while (while pings are cycled)...
     {
         std::unique_lock<std::mutex> lk(mtPing);
+        finished = true;
         cvPing.notify_all();
     }
 
@@ -93,39 +93,44 @@ void FastRPC::sendPings()
 
 void FastRPC::setPingInterval(uint32_t _intvl)
 {
+    std::unique_lock<std::mutex> lk(mtPing);
     pingIntvl = _intvl;
 }
 
 uint32_t FastRPC::getPingInterval()
 {
+    std::unique_lock<std::mutex> lk(mtPing);
     return pingIntvl;
 }
 
 bool FastRPC::waitPingInterval()
 {
     std::unique_lock<std::mutex> lk(mtPing);
-    if (cvPing.wait_for(lk,S(pingIntvl)) == std::cv_status::timeout )
-    {
-        return true;
-    }
-    return false;
+    return !cvPing.wait_for(lk,S(pingIntvl), [this]{ return finished.load(); });
 }
 
 json FastRPC::runLocalRPCMethod(const std::string &methodName, const std::string &connectionKey, const std::string & data, void *obj, const json & payload, bool *found)
 {
-    json r;
-    Threads::Sync::Lock_RD lock(smutexMethods);
-    if (methods.find(methodName) != methods.end())
+    sFastRPCMethod method;
     {
-        r = methods[methodName].rpcMethod(overwriteObject?overwriteObject:methods[methodName].obj
-                                          ,connectionKey,payload,obj,data);
-        if (found) *found =true;
+        Threads::Sync::Lock_RD lock(smutexMethods);
+        auto it = methods.find(methodName);
+        if (it == methods.end())
+        {
+            if (found)
+            {
+                *found = false;
+            }
+            return json();
+        }
+        method = it->second;
     }
-    else
+    if (found)
     {
-        if (found) *found =false;
+        *found = true;
     }
-    return r;
+    // User callbacks can register methods without holding the registry lock.
+    return method.rpcMethod(overwriteObject?overwriteObject:method.obj,connectionKey,payload,obj,data);
 }
 
 void FastRPC::eventUnexpectedAnswerReceived(FastRPC_Connection *, const std::string & )
@@ -138,6 +143,7 @@ int FastRPC::processAnswer(FastRPC_Connection * connection)
     uint64_t requestId;
     uint8_t executionStatus;
     char * payloadBytes;
+    bool parsingSuccessful = true;
 
     ////////////////////////////////////////////////////////////
     // READ THE REQUEST ID.
@@ -166,7 +172,10 @@ int FastRPC::processAnswer(FastRPC_Connection * connection)
             connection->executionStatus[requestId] = executionStatus;
 
             Mantids::Helpers::JSONReader2 reader;
-            bool parsingSuccessful = reader.parse( payloadBytes, connection->answers[requestId] );
+            json &answer = connection->answers[requestId];
+            // Queue rejection has historically used an empty payload on the wire.
+            parsingSuccessful = (maxAlloc == 0 && executionStatus == 3) ||
+                                reader.parse(std::string(payloadBytes,maxAlloc), answer);
             if (parsingSuccessful)
             {
                 // Notify that there is a new answer... everyone have to check if it's for him.
@@ -188,7 +197,7 @@ int FastRPC::processAnswer(FastRPC_Connection * connection)
     }
 
     delete [] payloadBytes;
-    return 1;
+    return parsingSuccessful ? 1 : -3;
 }
 
 int FastRPC::processQuery(Network::Sockets::Socket_StreamBase *stream, const std::string &key, const float &priority, Threads::Sync::Mutex_Shared * mtDone, Threads::Sync::Mutex * mtSocket, void *obj, const std::string &data)
@@ -233,7 +242,7 @@ int FastRPC::processQuery(Network::Sockets::Socket_StreamBase *stream, const std
     params->obj = obj;
     params->maxMessageSize = maxMessageSize;
 
-    bool parsingSuccessful = reader.parse( payloadBytes, params->payload );
+    bool parsingSuccessful = reader.parse(std::string(payloadBytes,maxAlloc), params->payload);
     delete [] payloadBytes;
 
     if ( !parsingSuccessful )
@@ -367,14 +376,17 @@ int FastRPC::processConnection(Network::Sockets::Socket_StreamBase *stream, cons
 //        connection->lastReceivedData = time(nullptr);
     }
 
-    // Wait until all task are done.
+    stream->shutdownSocket();
+    {
+        // Wake pending calls before waiting for callbacks that may depend on them.
+        std::unique_lock<std::mutex> lk(connection->mtAnswers);
+        connection->terminated = true;
+        connection->cvAnswers.notify_all();
+    }
+
+    // Wait until all tasks are done before their socket and locks disappear.
     mtDone.lock();
     mtDone.unlock();
-
-    stream->shutdownSocket();
-
-    connection->terminated = true;
-    connection->cvAnswers.notify_all();
 
     connectionsByKeyId.destroyElement(key);
 
@@ -388,21 +400,36 @@ void FastRPC::executeRPCTask(void *taskData)
     Json::StreamWriterBuilder builder;
     builder.settings_["indentation"] = "";
 
-    bool found;
-    json r = ((FastRPC *)params->caller)->runLocalRPCMethod(params->methodName,params->key,params->data,params->obj,params->payload,&found);
-    std::string output = Json::writeString(builder, r);
-    sendRPCAnswer(params,output,found?2:4);
+    try
+    {
+        bool found;
+        json r = ((FastRPC *)params->caller)->runLocalRPCMethod(params->methodName,params->key,params->data,params->obj,params->payload,&found);
+        std::string output = Json::writeString(builder, r);
+        sendRPCAnswer(params,output,found?2:4);
+    }
+    catch (...)
+    {
+        // A failed callback cannot leave the connection waiting for this task.
+        params->streamBack->shutdownSocket();
+    }
     params->done->unlock_shared();
+    delete params;
 }
 
 void FastRPC::sendRPCAnswer(sFastRPCParameters *params, const std::string &answer,uint8_t execution)
 {
+    if (answer.size() > params->maxMessageSize)
+    {
+        // An oversized answer cannot be represented as a successful empty reply.
+        params->streamBack->shutdownSocket();
+        return;
+    }
     // Send a block.
     params->mtSocket->lock();
     if (    params->streamBack->writeU<uint8_t>('A') && // ANSWER
             params->streamBack->writeU<uint64_t>(params->requestId) &&
             params->streamBack->writeU<uint8_t>(execution) &&
-            params->streamBack->writeStringEx<uint32_t>(answer.size()<=params->maxMessageSize?answer:"",params->maxMessageSize ) )
+            params->streamBack->writeStringEx<uint32_t>(answer,params->maxMessageSize ) )
     {
     }
     params->mtSocket->unlock();
@@ -420,6 +447,18 @@ json FastRPC::runRemoteRPCMethod(const std::string &connectionKey, const std::st
     Json::StreamWriterBuilder builder;
     builder.settings_["indentation"] = "";
     std::string output = Json::writeString(builder, payload);
+
+    // Validate the method length before writing any part of a request frame.
+    if (methodName.size() > std::numeric_limits<uint8_t>::max()-1)
+    {
+        if (error)
+        {
+            (*error)["succeed"] = false;
+            (*error)["errorId"] = 1;
+            (*error)["errorMessage"] = "Method name exceeds the Maximum Message Size.";
+        }
+        return r;
+    }
 
     if (output.size()>maxMessageSize)
     {
@@ -466,24 +505,27 @@ json FastRPC::runRemoteRPCMethod(const std::string &connectionKey, const std::st
     }
 
     connection->mtSocket->lock();
-    if (    connection->stream->writeU<uint8_t>('Q') && // QUERY FOR ANSWER
-            connection->stream->writeU<uint64_t>(requestId) &&
-            connection->stream->writeStringEx<uint8_t>(methodName) &&
-            connection->stream->writeStringEx<uint32_t>( output,maxMessageSize ) )
-    {
-    }
+    bool sent = connection->stream->writeU<uint8_t>('Q') && // QUERY FOR ANSWER
+                connection->stream->writeU<uint64_t>(requestId) &&
+                connection->stream->writeStringEx<uint8_t>(methodName) &&
+                connection->stream->writeStringEx<uint32_t>(output,maxMessageSize);
     connection->mtSocket->unlock();
 
-    // Time to wait for answers...
+    // One predicate wait preserves the deadline across unrelated answers.
     for (;;)
     {
         std::unique_lock<std::mutex> lk(connection->mtAnswers);
 
         // Process multiple signals until our answer comes...
 
-        if (connection->cvAnswers.wait_for(lk,Ms(remoteExecutionTimeoutInMS)) == std::cv_status::timeout )
+        const auto ready = [connection, requestId]
+        {
+            return connection->terminated || connection->answers.find(requestId) != connection->answers.end();
+        };
+        if (sent && !connection->cvAnswers.wait_for(lk,Ms(remoteExecutionTimeoutInMS),ready))
         {
             // break by timeout. (no answer)
+            lk.unlock();
             eventRemoteExecutionTimedOut(connectionKey,methodName,payload);
             if (error)
             {
@@ -526,7 +568,7 @@ json FastRPC::runRemoteRPCMethod(const std::string &connectionKey, const std::st
             break;
         }
 
-        if ( lk.owns_lock() && connection->terminated )
+        if (!sent || connection->terminated)
         {
             if (error)
             {
@@ -571,9 +613,7 @@ bool FastRPC::runRemoteClose(const std::string &connectionKey)
     {
 
         connection->mtSocket->lock();
-        if (    connection->stream->writeU<uint8_t>(0) )
-        {
-        }
+        r = connection->stream->writeU<uint8_t>(0);
         connection->mtSocket->unlock();
 
         connectionsByKeyId.releaseElement(connectionKey);

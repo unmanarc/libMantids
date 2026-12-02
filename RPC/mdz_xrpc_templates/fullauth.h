@@ -22,6 +22,7 @@ private:
     static json accountChangeSecret(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json accountRemove(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json accountDisable(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
+    /** @brief Confirm the named account using its confirmation token. */
     static json accountConfirm(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json accountChangeBasicInfo(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json accountChangeDescription(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
@@ -35,6 +36,7 @@ private:
     static json isAccountConfirmed(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json isAccountSuperUser(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json accountDescription(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
+    /** @brief Describe an account including direct and inherited attributes. */
     static json accountBasicInfo(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json accountGivenName(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json accountLastName(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
@@ -82,6 +84,7 @@ private:
     static json attribGroupRemove(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json attribAccountAdd(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json attribAccountRemove(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
+    /** @brief Change the description of the requested application attribute. */
     static json attribChangeDescription(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json attribsList(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json attribDescription(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
@@ -104,11 +107,12 @@ private:
     static json groupAttribs(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json groupAccounts(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
     static json groupsBasicInfoSearch(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
+    /** @brief Describe a group and each of its distinct application attributes. */
     static json groupBasicInfo(void * obj, Mantids::Authentication::Manager * auth, Mantids::Authentication::Session * session, const json & payload);
 
     static std::map<std::string,std::string> jsonToMap(const json & jValue);
 
-    static std::set<Mantids::Authentication::sApplicationAttrib> iAttribsLeftListForGroup(Authentication::Manager *auth, const std::string & appName, const std::string & groupName);
+    static std::set<Mantids::Authentication::sApplicationAttrib> iAttribsLeftListForGroup(Mantids::Authentication::Manager *auth, const std::string & appName, const std::string & groupName);
 
     static json attribListToValue(const std::set<Mantids::Authentication::sApplicationAttrib> & value, Mantids::Authentication::Manager * auth)
     {

@@ -107,10 +107,11 @@ public:
         eFilterActions action;
     };
 
+    /** @brief Load resource rules, rejecting unrecognized action names. */
     bool loadFile(const std::string & filePath);
     void addFilter(const sFilter & filter);
 
-    sFilterEvaluation evaluateAction(const std::string & uri, Mantids::Authentication::Session *hSession, Authentication::Manager *authorizer);
+    sFilterEvaluation evaluateAction(const std::string & uri, Mantids::Authentication::Session *hSession, Mantids::Authentication::Manager *authorizer);
 private:
 
     std::list<sFilter> filters;

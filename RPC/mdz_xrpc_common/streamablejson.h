@@ -12,6 +12,7 @@ public:
     StreamableJSON();
 
     bool streamTo(Memory::Streams::StreamableObject * out, Memory::Streams::StreamableObject::Status & wrStatUpd) override;
+    /** @brief Append up to the byte limit, including after the limit is reduced. */
     Memory::Streams::StreamableObject::Status write(const void * buf, const size_t &count, Memory::Streams::StreamableObject::Status & wrStatUpd)  override;
     void writeEOF(bool) override;
 

@@ -1,4 +1,8 @@
 #include "multiauths.h"
+#include <boost/algorithm/string/classification.hpp>
+#include <boost/algorithm/string/predicate.hpp>
+#include <boost/lexical_cast.hpp>
+#include <locale>
 //#include "retcodes.h"
 
 using namespace Mantids::RPC;
@@ -47,16 +51,33 @@ bool MultiAuths::setAuthentications(const std::string &sAuthentications)
     if (!reader.parse(sAuthentications, jAuthentications)) return false;
     if (!jAuthentications.isObject()) return false;
 
-    if (jAuthentications.isObject())
+    // Validate all entries before changing any previously registered factors.
+    std::map<uint32_t,Authentication> parsedAuthentications = authentications;
+    for (const auto &idx : jAuthentications.getMemberNames())
     {
-        for (const auto &idx : jAuthentications.getMemberNames())
+        if (idx.empty() || !boost::algorithm::all(idx,boost::is_digit(std::locale::classic())) ||
+            !jAuthentications[idx].isObject())
         {
-            if ( jAuthentications[idx].isMember("pass") )
+            return false;
+        }
+        try
+        {
+            uint32_t passIndex = boost::lexical_cast<uint32_t>(idx);
+            if (jAuthentications[idx].isMember("pass"))
             {
-                addAuthentication(strtoul(idx.c_str(),nullptr,10), JSON_ASSTRING(jAuthentications[idx],"pass",""));
+                if (!jAuthentications[idx]["pass"].isString())
+                {
+                    return false;
+                }
+                parsedAuthentications[passIndex] = Authentication(jAuthentications[idx]["pass"].asString(),passIndex);
             }
         }
+        catch (const boost::bad_lexical_cast &)
+        {
+            return false;
+        }
     }
+    authentications.swap(parsedAuthentications);
 
     return true;
 }

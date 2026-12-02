@@ -119,7 +119,7 @@ bool WebServer::_callbackOnInitFailed(void * obj, Network::Sockets::Socket_Strea
 void WebServer::_callbackOnTimeOut(void * obj, Network::Sockets::Socket_StreamBase *s, const char * cUserIP, bool isSecure)
 {
     WebServer * webserver = ((WebServer *)obj);
-    if (webserver->getExtCallBackOnInitFailed().call(obj,s,cUserIP,isSecure))
+    if (webserver->getExtCallBackOnTimeOut().call(obj,s,cUserIP,isSecure))
     {
         s->writeString("HTTP/1.1 503 Service Temporarily Unavailable\r\n");
         s->writeString("Content-Type: text/html; charset=UTF-8\r\n");

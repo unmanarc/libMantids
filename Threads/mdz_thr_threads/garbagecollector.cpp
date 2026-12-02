@@ -34,6 +34,11 @@ void GarbageCollector::startGC(void (*gcRunner)(void *), void *obj, const char *
 
 GarbageCollector::~GarbageCollector()
 {
+    stopGC();
+}
+
+void GarbageCollector::stopGC()
+{
     std::unique_lock<std::mutex> lock(mutex_endNotificationLoop);
     gcFinished = true;
     cond_endNotification.notify_one();

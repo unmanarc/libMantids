@@ -32,8 +32,10 @@ bool Authentication::fromJSON(const json &x)
 {
 //    if (!x["user"].isNull()) userName = JSON_ASSTRING(x,"user","");
 
-    if (x["pass"].isNull() || x["idx"].isNull())
+    if (!x.isObject() || !x["pass"].isString() || !x["idx"].isUInt())
+    {
         return false;
+    }
 
     sPassword = JSON_ASSTRING(x,"pass","");
     iPassIDX = JSON_ASUINT(x,"idx",0);

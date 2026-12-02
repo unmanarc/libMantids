@@ -39,9 +39,11 @@ class SessionsManager : public Threads::GarbageCollector
 {
 public:
     SessionsManager();
+    /** @brief Stop collection and release all owned sessions before member destruction. */
     ~SessionsManager() override;
 
     static void threadGC(void * sessManager);
+    /** @brief Remove expired sessions and release their per-user quota. */
     void gc();
 
     uint32_t getGcWaitTime() const;
@@ -56,7 +58,7 @@ public:
     /**
      * @brief createWebSession Create a new web session
      * @param session Session element to be introduced to the session pool
-     * @return Session ID
+     * @return Session ID, or an empty string without taking ownership on failure.
      */
     std::string createWebSession(Mantids::Authentication::Session * session);
 

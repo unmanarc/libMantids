@@ -1,5 +1,6 @@
 #include "streamablejson.h"
 #include <limits>
+#include <algorithm>
 #include <iostream>
 
 using namespace Mantids::Memory::Streams;
@@ -28,8 +29,8 @@ Memory::Streams::StreamableObject::Status StreamableJSON::write(const void *buf,
     Memory::Streams::StreamableObject::Status cur;
 
     // ...
-    if ( strValue.size()+count > maxSize ) cur.bytesWritten = maxSize-strValue.size();
-    else                                   cur.bytesWritten = count;
+    // The limit can be reduced after data has already been written.
+    cur.bytesWritten = strValue.size() >= maxSize ? 0 : std::min<uint64_t>(count,maxSize-strValue.size());
 
     if (cur.bytesWritten)
         strValue += std::string(((const char *)buf),cur.bytesWritten); // Copy...

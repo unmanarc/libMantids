@@ -43,6 +43,9 @@ WebClientHandler::WebClientHandler(void *parent, Memory::Streams::StreamableObje
     authDomains = nullptr;
     sessionsManager = nullptr;
     resourceFilter = nullptr;
+    useFormattedJSONOutput = true;
+    usingCSRFToken = true;
+    useHTMLIEngine = true;
 }
 
 WebClientHandler::~WebClientHandler() {}
@@ -57,7 +60,12 @@ Status::eRetCode WebClientHandler::procHTTPClientContent()
     HTTP::Status::eRetCode ret = HTTP::Status::S_404_NOT_FOUND;
     bDestroySession = false;
     bReleaseSessionHandler = false;
-    uint64_t uSessionMaxAge = 0;
+    // A reused handler must not retain pointers or credentials from its previous request.
+    authSession = nullptr;
+    webSession = nullptr;
+    uSessionMaxAge = 0;
+    extraCredentials.clear();
+    credentials = Authentication();
 
     // COOKIES:
     sSessionId = clientRequest.getCookie("sessionId");
@@ -159,7 +167,10 @@ void WebClientHandler::sessionRelease()
         serverResponse.setCookie("jsSessionTimeout", simpleJSSecureCookie);
         serverResponse.setSecureCookie("sessionId", sSessionId, uSessionMaxAge, "/");
         sessionsManager->releaseSession(sSessionId);
+        bReleaseSessionHandler = false;
     }
+    authSession = nullptr;
+    webSession = nullptr;
 }
 
 void WebClientHandler::sessionDestroy()
@@ -629,7 +640,13 @@ Status::eRetCode WebClientHandler::procResource_File(MultiAuths *extraAuths)
         // if there is any resource filter, evaluate the sRealRelativePath with the action to be taken for that file
         // it will proccess this according to the authorization session
         if (resourceFilter)
+        {
             e = resourceFilter->evaluateAction(fileInfo.sRealRelativePath, authSession, authorizer);
+        }
+        if (authorizer)
+        {
+            authDomains->releaseDomain(authSession->getAuthDomain());
+        }
 
         // If the element is accepted (during the filter)
         if (e.accept)
@@ -659,7 +676,7 @@ Status::eRetCode WebClientHandler::procResource_File(MultiAuths *extraAuths)
 
     // If the URL is going to process the Interactive HTML Engine,
     // and the document content is text/html, then, process it as HTMLIEngine:
-    if (useHTMLIEngine && serverResponse.contentType == "text/html") // The content type has changed during the map.
+    if (ret == HTTP::Status::S_200_OK && useHTMLIEngine && serverResponse.contentType == "text/html") // The content type has changed during the map.
     {
         ret = procResource_HTMLIEngine(fileInfo.sRealFullPath, extraAuths);
     }
@@ -741,6 +758,7 @@ Status::eRetCode WebClientHandler::procJAPI_Session_LOGIN(const Authentication &
         {
             if (!usingCSRFToken)
             {
+                currentWebSession->bAuthTokenConfirmed = true;
                 // If not using CSRF Token, the session id will be fixated in the session cookie...
                 serverResponse.setSecureCookie("sessionId", sSessionId, uMaxAge);
             }
@@ -793,8 +811,8 @@ Status::eRetCode WebClientHandler::procJAPI_Session_POSTLOGIN(const Authenticati
     HTTP::Status::eRetCode eHTTPResponseRetCode = HTTP::Status::S_401_UNAUTHORIZED;
 
     // Authenticate...
-    // We fill the sSessionId in case we want to destroy it with bDestroySession
-    sSessionId = persistentAuthentication(authSession->getAuthUser(), authSession->getAuthDomain(), auth, authSession, &authReason);
+    // Keep the ID whose session reference must be released, even if authentication fails.
+    persistentAuthentication(authSession->getAuthUser(), authSession->getAuthDomain(), auth, authSession, &authReason);
 
     (*(jPayloadOutStr->getValue()))["txt"] = getReasonText(authReason);
     (*(jPayloadOutStr->getValue()))["val"] = static_cast<Json::UInt>(authReason);
@@ -846,7 +864,12 @@ Status::eRetCode WebClientHandler::procJAPI_Exec(MultiAuths *extraAuths, std::st
     }
 
     if (!useExternalPayload)
+    {
         jPayloadOutStr = new Memory::Streams::StreamableJSON;
+        // Transfer ownership before validation can return early.
+        serverResponse.setDataStreamer(jPayloadOutStr, true);
+        serverResponse.setContentType("application/json", true);
+    }
     jPayloadOutStr->setFormatted(useFormattedJSONOutput);
     HTTP::Status::eRetCode eHTTPResponseRetCode = HTTP::Status::S_404_NOT_FOUND;
 
@@ -863,7 +886,7 @@ Status::eRetCode WebClientHandler::procJAPI_Exec(MultiAuths *extraAuths, std::st
         domainName = authSession->getAuthDomain();
     }
 
-    if (!clientRequest.getVars(HTTP_VARS_POST)->getStringValue("payload").empty() && !reader.parse(sPayloadIn, jPayloadIn))
+    if (!sPayloadIn.empty() && !reader.parse(sPayloadIn, jPayloadIn))
     {
         log(LEVEL_ERR, "rpcServer", 2048, "Invalid JSON Payload for execution {method=%s}", sMethodName.c_str());
         return HTTP::Status::S_400_BAD_REQUEST;
@@ -933,7 +956,7 @@ Status::eRetCode WebClientHandler::procJAPI_Exec(MultiAuths *extraAuths, std::st
                 elapsed = finish - start;
 
                 log(LEVEL_INFO, "rpcServer", 2048, "Web Method executed OK {method=%s, elapsedMS=%f}", sMethodName.c_str(), elapsed.count());
-                log(LEVEL_DEBUG, "rpcServer", 8192, "Web Method executed OK - debugging parameters {method=%s,params=%s}", sMethodName.c_str(), Mantids::Helpers::jsonToString(jPayloadOutStr->getValue()).c_str());
+                log(LEVEL_DEBUG, "rpcServer", 8192, "Web Method executed OK - debugging parameters {method=%s,params=%s}", sMethodName.c_str(), Mantids::Helpers::jsonToString(*(jPayloadOutStr->getValue())).c_str());
 
                 eHTTPResponseRetCode = HTTP::Status::S_200_OK;
                 break;
@@ -979,11 +1002,6 @@ Status::eRetCode WebClientHandler::procJAPI_Exec(MultiAuths *extraAuths, std::st
         eHTTPResponseRetCode = HTTP::Status::S_404_NOT_FOUND;
     }
 
-    if (!useExternalPayload)
-    {
-        serverResponse.setDataStreamer(jPayloadOutStr, true);
-        serverResponse.setContentType("application/json", true);
-    }
     return eHTTPResponseRetCode;
 }
 
@@ -993,9 +1011,6 @@ Status::eRetCode WebClientHandler::procJAPI_Session_CHPASSWD(const Authenticatio
 
     if (!authSession)
         return eHTTPResponseRetCode;
-
-    Memory::Streams::StreamableJSON *jPayloadOutStr = new Memory::Streams::StreamableJSON;
-    jPayloadOutStr->setFormatted(useFormattedJSONOutput);
 
     Authentication newAuth;
 
@@ -1011,6 +1026,9 @@ Status::eRetCode WebClientHandler::procJAPI_Session_CHPASSWD(const Authenticatio
         log(LEVEL_ERR, "rpcServer", 2048, "Provided credential index differs from new credential index.");
         return HTTP::Status::S_400_BAD_REQUEST;
     }
+
+    Memory::Streams::StreamableJSON *jPayloadOutStr = new Memory::Streams::StreamableJSON;
+    jPayloadOutStr->setFormatted(useFormattedJSONOutput);
 
     uint32_t credIdx = newAuth.getPassIndex();
 
@@ -1078,7 +1096,7 @@ Status::eRetCode WebClientHandler::procJAPI_Session_TESTPASSWD(const Authenticat
         clientDetails.sTLSCommonName = userTLSCommonName;
         clientDetails.sUserAgent = clientRequest.userAgent;
 
-        auto authReason = domainAuthenticator->authenticate(appName, clientDetails, authSession->getAuthUser(), auth.getPassword(), 0);
+        auto authReason = domainAuthenticator->authenticate(appName, clientDetails, authSession->getAuthUser(), auth.getPassword(), auth.getPassIndex());
         if (IS_PASSWORD_AUTHENTICATED(authReason))
         {
             log(LEVEL_INFO, "rpcServer", 2048, "Password validation requested {idx=%d,result=1}", auth.getPassIndex());
@@ -1093,7 +1111,7 @@ Status::eRetCode WebClientHandler::procJAPI_Session_TESTPASSWD(const Authenticat
             bDestroySession = true;
             eHTTPResponseRetCode = HTTP::Status::S_401_UNAUTHORIZED;
         }
-        (*(jPayloadOutStr->getValue()))["ok"] = true;
+        (*(jPayloadOutStr->getValue()))["ok"] = IS_PASSWORD_AUTHENTICATED(authReason);
 
         authDomains->releaseDomain(authSession->getAuthDomain());
     }
@@ -1207,6 +1225,7 @@ std::string WebClientHandler::persistentAuthentication(const string &userName, c
             // Destroy the authentication session if the web session was not inserted.
             if (sessionId == "")
             {
+                *authReason = Mantids::Authentication::REASON_SESSIONLIMITS_EXCEEDED;
                 delete lAuthSession;
                 lAuthSession = nullptr;
             }

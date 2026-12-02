@@ -70,9 +70,22 @@ bool ResourcesFilter::loadFile(const std::string &filePath)
 
         // Action is mandatory:
         std::string sAction = boost::to_upper_copy(i.second.get<std::string>("action"));
-        if ( sAction == "REDIRECT" ) fAction = RFILTER_REDIRECT;
-        if ( sAction == "DENY" ) fAction = RFILTER_DENY;
-        if ( sAction == "ACCEPT" ) fAction = RFILTER_ACCEPT;
+        if (sAction == "REDIRECT")
+        {
+            fAction = RFILTER_REDIRECT;
+        }
+        else if (sAction == "DENY")
+        {
+            fAction = RFILTER_DENY;
+        }
+        else if (sAction == "ACCEPT")
+        {
+            fAction = RFILTER_ACCEPT;
+        }
+        else
+        {
+            return false;
+        }
 
 
         std::string sRedirectLocation = i.second.get_optional<std::string>("redirectLocation")?i.second.get<std::string>("redirectLocation"):"";

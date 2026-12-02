@@ -16,7 +16,12 @@ SessionsManager::SessionsManager()
 
 SessionsManager::~SessionsManager()
 {
-
+    stopGC();
+    // The map owns sessions but does not remove its elements automatically.
+    for (const auto &key : sessions.getKeys())
+    {
+        destroySession(key);
+    }
 }
 
 void SessionsManager::gc()
@@ -28,7 +33,7 @@ void SessionsManager::gc()
         if (s && s->authSession->isLastActivityExpired(sessionExpirationTime))
         {
             sessions.releaseElement( key );
-            sessions.destroyElement( key );
+            destroySession(key);
         }
         else if (s)
         {
@@ -60,15 +65,13 @@ std::string SessionsManager::createWebSession(Mantids::Authentication::Session *
     {
         std::unique_lock<std::mutex> lock(mutex);
 
-        if (sessionPerUser.find(userDomain) == sessionPerUser.end()) sessionPerUser[userDomain] = 1;
-        else
+        auto it = sessionPerUser.find(userDomain);
+        uint32_t count = it == sessionPerUser.end() ? 0 : it->second;
+        if (count >= maxSessionsPerUser)
         {
-            if (sessionPerUser[userDomain] >= maxSessionsPerUser)
-            {
-                return "";
-            }
-            else sessionPerUser[userDomain]++;
+            return "";
         }
+        sessionPerUser[userDomain] = count+1;
     }
 
     std::string sessionId = Mantids::Helpers::Random::createRandomString(12) + ":" + Mantids::Helpers::Random::createRandomString(12);
@@ -77,7 +80,14 @@ std::string SessionsManager::createWebSession(Mantids::Authentication::Session *
     webSession->authSession = session;
     if (!sessions.addElement(sessionId,webSession))
     {
+        // Failed insertion leaves ownership of the authentication with the caller.
+        webSession->authSession = nullptr;
         delete webSession;
+        std::unique_lock<std::mutex> lock(mutex);
+        if (--sessionPerUser[userDomain] == 0)
+        {
+            sessionPerUser.erase(userDomain);
+        }
         return "";
     }
     return sessionId;

@@ -96,10 +96,10 @@ public:
      * @param session Session Authentication
      * @param methodName Method to be validated
      * @param extraTmpIndexes Extra Temporary Indexes
-     * @param reasons Fancy Response
+     * @param reasons Optional output containing missing attributes and factors.
      * @return VALIDATION_OK/VALIDATION_METHODNOTFOUND/VALIDATION_NOTAUTHORIZED codes.
      */
-    eMethodValidationCodes validateRPCMethodPerms(Authentication::Manager *auth, Mantids::Authentication::Session *session, const std::string & methodName, const std::set<uint32_t> &extraTmpIndexes, json * reasons);
+    eMethodValidationCodes validateRPCMethodPerms(Mantids::Authentication::Manager *auth, Mantids::Authentication::Session *session, const std::string & methodName, const std::set<uint32_t> &extraTmpIndexes, json * reasons);
     /**
      * @brief getMethodsAttribs Use for method initialization only.
      * @return methods required attributes

@@ -14,7 +14,9 @@ public:
     Authentication();
     Authentication(const std::string & pass, const uint32_t & idx);
 
+    /** @brief Parse credentials; an empty input leaves the current value unchanged. */
     bool fromString(const std::string & sAuth);
+    /** @brief Read a string password and a uint32 index without partial updates. */
     bool fromJSON( const json & x );
     json toJSON() const;
 

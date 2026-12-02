@@ -32,25 +32,34 @@ bool MethodsManager::addRPCMethod(const std::string &methodName, const std::set<
 
 int MethodsManager::runRPCMethod(Mantids::Authentication::Domains * authDomain, const std::string & domainName,Mantids::Authentication::Session * session, const std::string & methodName, const json & payload,  json *payloadOut)
 {
-    Threads::Sync::Lock_RD lock(smutexMethods);
-
-    if (methods.find(methodName) == methods.end())
-        return METHOD_RET_CODE_METHODNOTFOUND;
-    else
+    sRPCMethod method;
     {
-        Mantids::Authentication::Manager * auth;
-        if ((auth=authDomain->openDomain(domainName))!=nullptr)
+        Threads::Sync::Lock_RD lock(smutexMethods);
+        auto it = methods.find(methodName);
+        if (it == methods.end())
         {
-            *payloadOut = methods[methodName].rpcMethod(methods[methodName].obj, auth, session,payload);
-            authDomain->releaseDomain(domainName);
-            return METHOD_RET_CODE_SUCCESS;
+            return METHOD_RET_CODE_METHODNOTFOUND;
         }
-        else
-        {
-            return METHOD_RET_CODE_INVALIDDOMAIN;
-        }
-
+        method = it->second;
     }
+    Mantids::Authentication::Manager *auth = authDomain->openDomain(domainName);
+    if (!auth)
+    {
+        return METHOD_RET_CODE_INVALIDDOMAIN;
+    }
+    try
+    {
+        // The registry lock must not be held while executing user code.
+        *payloadOut = method.rpcMethod(method.obj,auth,session,payload);
+    }
+    catch (...)
+    {
+        authDomain->releaseDomain(domainName);
+        throw;
+    }
+    authDomain->releaseDomain(domainName);
+    return METHOD_RET_CODE_SUCCESS;
+
 }
 
 MethodsManager::eMethodValidationCodes MethodsManager::validateRPCMethodPerms(Mantids::Authentication::Manager * auth, Mantids::Authentication::Session *session, const std::string &methodName, const std::set<uint32_t> & extraTmpIndexes, json *reasons)
@@ -64,7 +73,7 @@ MethodsManager::eMethodValidationCodes MethodsManager::validateRPCMethodPerms(Ma
         return VALIDATION_METHODNOTFOUND;
 
     // If requires full authentication, check that the session report that is fully authenticated (all required ID's) and it's also a persistent session.
-    if (methodRequireFullAuth[methodName])
+    if (methodRequireFullAuth.find(methodName)->second)
     {
         if (!session || !session->getIsFullyLoggedIn(Mantids::Authentication::Session::CHECK_DISALLOW_EXPIRED_PASSWORDS) || !session->getIsPersistentSession())
             return VALIDATION_NOTAUTHORIZED;
@@ -79,8 +88,11 @@ MethodsManager::eMethodValidationCodes MethodsManager::validateRPCMethodPerms(Ma
     else
     {
         // The method is not authorized for this authentication level.. Report what is failing.
-        (*reasons)["passIndexesLeft"] = toValue(passIndexesLeft);
-        (*reasons)["attribsLeft"] = toValue(attribsLeft);
+        if (reasons)
+        {
+            (*reasons)["passIndexesLeft"] = toValue(passIndexesLeft);
+            (*reasons)["attribsLeft"] = toValue(attribsLeft);
+        }
         return VALIDATION_NOTAUTHORIZED;
     }
 
@@ -94,7 +106,8 @@ Mantids::Authentication::MethodsAttributes_Map *MethodsManager::getMethodsAttrib
 bool MethodsManager::getMethodRequireFullAuth(const std::string &methodName)
 {
     Threads::Sync::Lock_RD lock(smutexMethods);
-    return methodRequireFullAuth[methodName];
+    auto it = methodRequireFullAuth.find(methodName);
+    return it != methodRequireFullAuth.end() && it->second;
 }
 
 std::set<Mantids::Authentication::sApplicationAttrib> MethodsManager::getAppAttribs(const std::set<std::string> &reqAttribs)

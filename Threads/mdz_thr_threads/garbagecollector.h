@@ -24,6 +24,10 @@ public:
     /** @brief Set the period used by subsequent collection waits. */
     void setGCPeriodMS(const uint32_t & msecs);
 
+protected:
+    /** @brief Stop collection before a derived class destroys callback state. */
+    void stopGC();
+
 private:
     /** @brief Name the worker and enter the collection loop. */
     static void bgGCLoop(GarbageCollector * threadClass, const char * threadName);
