@@ -57,7 +57,9 @@ inline bool parseContentLength(const MIME::MIME_Sub_Header &headers, uint64_t &l
     for (const MIME::MIME_HeaderOption *option : headers.getOptionsByName("Content-Length"))
     {
         std::vector<std::string> values;
-        boost::split(values, option->getOrigValue(), boost::is_any_of(","));
+        // Keep a named range for Boost 1.66, whose split takes an lvalue reference.
+        const std::string originalValue = option->getOrigValue();
+        boost::split(values, originalValue, boost::is_any_of(","));
         for (const std::string &value : values)
         {
             uint64_t parsed;

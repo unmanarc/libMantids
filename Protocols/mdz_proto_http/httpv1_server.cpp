@@ -368,7 +368,9 @@ bool HTTPv1_Server::getLocalFilePathFromURI0NE(const std::string & uri, std::str
         sFullComputedRealPath.resize(sFullComputedRealPath.size() - 1);
     }
     vector<string> components;
-    split(components, uri.empty() ? "" : uri.substr(1), is_any_of(SLASH), token_compress_on);
+    // Keep the range alive for Boost versions that require an lvalue.
+    const string relativeURI = uri.empty() ? "" : uri.substr(1);
+    split(components, relativeURI, is_any_of(SLASH), token_compress_on);
     for (const string &component : components)
     {
         if (component.empty() || component == ".")
