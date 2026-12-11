@@ -123,6 +123,8 @@ Building instructions
 
 [Building Instructions for Ubuntu 20.04/22.04 LTS](INSTALL.Ubuntu.md)
 
+[Building Debian and Ubuntu packages](INSTALL.Ubuntu.md#building-debian-packages)
+
 ### Instructions (Win32 - Host: Fedora):
 
 [Building Instructions for Win32/64 via MSYS](INSTALL.Win32.md)

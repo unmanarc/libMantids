@@ -1,6 +1,37 @@
-# libMantids Install Guide for Ubuntu 20.04/22.04 (RHEL7)
+# libMantids Install Guide for Debian and Ubuntu
 
 Simple instructions for building this library in Ubuntu 20.04/22.04
+
+## Building Debian packages
+
+Install the packaging tools and build dependencies:
+
+```bash
+sudo apt update
+sudo apt install build-essential debhelper cmake pkg-config \
+    libboost-dev libboost-regex-dev libssl-dev libjsoncpp-dev \
+    libsqlite3-dev libpq-dev libmariadb-dev
+```
+
+From the project root, build unsigned binary packages:
+
+```bash
+dpkg-buildpackage -us -uc -b
+```
+
+Debhelper compatibility level 13 is required. The build produces packages in
+the parent directory:
+
+- `libmantids2`: shared libraries and SQLite3, PostgreSQL and MariaDB backends.
+- `libmantids-dev`: headers, linker symlinks and multiarch pkg-config metadata.
+- `libmantids2-dbgsym`: debug symbols, when enabled by the packaging tools.
+
+The libraries remain C++11. CMake uses `build-deb` by default; set
+`DEB_BUILD_DIR` to an external build directory when needed. Binary packaging
+does not require an upstream source archive. Source packaging uses the
+`3.0 (quilt)` format and requires a matching `libmantids_2.8.37.orig.tar.gz`
+in the parent directory. Keep `SVERSION`, `rpm/build.spec` and
+`debian/changelog` synchronized when releasing a new version.
 
 ***
 
