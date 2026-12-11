@@ -1,4 +1,15 @@
+# Keep existing native defaults while allowing cross packages to select backends.
+option(LIBMANTIDS_BUILD_DB_MARIADB "Build the MariaDB database backend" ON)
+option(LIBMANTIDS_BUILD_DB_POSTGRESQL "Build the PostgreSQL database backend" ON)
+option(LIBMANTIDS_BUILD_DB_SQLITE3 "Build the SQLite3 database backend" ON)
+
 ADD_SUBDIRECTORY(mdz_auth_remote)
-ADD_SUBDIRECTORY(mdz_db_mariadb)
-ADD_SUBDIRECTORY(mdz_db_pgsql)
-ADD_SUBDIRECTORY(mdz_db_sqlite3)
+if (LIBMANTIDS_BUILD_DB_MARIADB)
+    ADD_SUBDIRECTORY(mdz_db_mariadb)
+endif()
+if (LIBMANTIDS_BUILD_DB_POSTGRESQL)
+    ADD_SUBDIRECTORY(mdz_db_pgsql)
+endif()
+if (LIBMANTIDS_BUILD_DB_SQLITE3)
+    ADD_SUBDIRECTORY(mdz_db_sqlite3)
+endif()
