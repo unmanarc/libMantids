@@ -127,5 +127,7 @@ Building instructions
 
 ### Instructions (Win32 - Host: Fedora):
 
+[Building Windows 32-bit RPMs on Fedora](INSTALL.Win32.md#fedora-cross-compile-windows-32-bit-rpms)
+
 [Building Instructions for Win32/64 via MSYS](INSTALL.Win32.md)
 

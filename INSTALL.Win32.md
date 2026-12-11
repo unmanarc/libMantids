@@ -2,6 +2,51 @@
 
 Simple instructions for building this library in Win32/64 via MSYS with g++
 
+## Fedora: cross-compile Windows 32-bit RPMs
+
+The separate `rpm/mingw-libMantids.spec` builds `mingw32-libMantids` using
+Fedora's i686 MinGW toolchain. The RPM installs DLLs, import libraries, headers
+and pkg-config metadata in Fedora's MinGW sysroot for building Windows
+applications. The DLLs target Windows 32-bit; the RPM's `noarch` label refers
+to the Fedora host package.
+
+Install the RPM build tools and the spec's dependencies:
+
+```bash
+sudo dnf install rpm-build dnf5-plugins
+sudo dnf builddep rpm/mingw-libMantids.spec
+```
+
+With DNF4, install `dnf-plugins-core` instead of `dnf5-plugins`.
+
+From a committed source checkout, create an archive and build the RPMs:
+
+```bash
+package_version=2.8.37
+package_build_root=/home/user/Devel/builds/libMantids-mingw-rpm
+mkdir -p "$package_build_root/SOURCES"
+git archive --format=tar.gz --prefix="libMantids-${package_version}/" \
+    --output="$package_build_root/SOURCES/libMantids-${package_version}.tar.gz" HEAD
+rpmbuild -ba --define "_topdir $package_build_root" rpm/mingw-libMantids.spec
+```
+
+Commit the packaging changes before using `git archive`; it includes only the
+selected revision. Binary RPMs are written to `$package_build_root/RPMS/noarch/`
+and source RPMs to `$package_build_root/SRPMS/`. Keep `SVERSION`, both specs in
+`rpm/` and `debian/changelog` synchronized when releasing a new version.
+
+This recipe keeps C++11 and uses `std::regex`. It includes SQLite3 and
+PostgreSQL, and explicitly disables MariaDB. Native Linux builds keep all
+database backends enabled by default. Windows tests are disabled by default
+because their executables cannot run directly on the Fedora host.
+
+The Windows network interface implementation includes GPLv2 code, so this RPM
+declares both LGPLv3 and GPLv2 licensing. The existing `rpm/build.spec` remains
+the native Linux package definition.
+
+References: [Fedora MinGW packaging guidelines](https://docs.fedoraproject.org/en-US/packaging-guidelines/MinGW/)
+and [Fedora MinGW tutorial](https://fedoraproject.org/wiki/MinGW/Tutorial).
+
 ***
 
 ## Installing dependencies

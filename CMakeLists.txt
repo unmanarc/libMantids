@@ -60,5 +60,5 @@ if (LIBMANTIDS_BUILD_DATABASE_TESTS)
 endif()
 #############################################################################################################################
 
-# Packaging versions are maintained in rpm/build.spec and debian/changelog.
+# Packaging versions are maintained in rpm/*.spec and debian/changelog.
 # Configuration must leave the source tree unchanged for distribution builds.

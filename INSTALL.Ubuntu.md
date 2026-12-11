@@ -30,7 +30,7 @@ The libraries remain C++11. CMake uses `build-deb` by default; set
 `DEB_BUILD_DIR` to an external build directory when needed. Binary packaging
 does not require an upstream source archive. Source packaging uses the
 `3.0 (quilt)` format and requires a matching `libmantids_2.8.37.orig.tar.gz`
-in the parent directory. Keep `SVERSION`, `rpm/build.spec` and
+in the parent directory. Keep `SVERSION`, `rpm/*.spec` and
 `debian/changelog` synchronized when releasing a new version.
 
 ***
