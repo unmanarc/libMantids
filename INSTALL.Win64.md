@@ -1,13 +1,13 @@
-# libMantids Install Guide for Win32/64 via MSYS
+# libMantids Install Guide for Windows 64-bit via MSYS
 
-Simple instructions for building this library in Win32/64 via MSYS with g++
+Simple instructions for building this library in Windows 64-bit via MSYS with g++
 
-## Fedora: cross-compile Windows 32-bit RPMs
+## Fedora: cross-compile Windows 64-bit RPMs
 
-The separate `rpm/mingw-libMantids.spec` builds `mingw32-libMantids` using
-Fedora's i686 MinGW toolchain. The RPM installs DLLs, import libraries, headers
-and pkg-config metadata in Fedora's MinGW sysroot for building Windows
-applications. The DLLs target Windows 32-bit; the RPM's `noarch` label refers
+The separate `rpm/mingw-libMantids.spec` builds only `mingw64-libMantids` using
+Fedora's x86_64 MinGW64 toolchain. The RPM installs DLLs, import libraries, headers
+and pkg-config metadata in Fedora's MinGW64 sysroot for building Windows
+applications. The DLLs target Windows 64-bit; the RPM's `noarch` label refers
 to the Fedora host package.
 
 Install the RPM build tools and the spec's dependencies:
@@ -23,7 +23,7 @@ From a committed source checkout, create an archive and build the RPMs:
 
 ```bash
 package_version=2.8.37
-package_build_root=/home/user/Devel/builds/libMantids-mingw-rpm
+package_build_root=/home/user/Devel/builds/libMantids-mingw64-rpm
 mkdir -p "$package_build_root/SOURCES"
 git archive --format=tar.gz --prefix="libMantids-${package_version}/" \
     --output="$package_build_root/SOURCES/libMantids-${package_version}.tar.gz" HEAD
@@ -83,16 +83,16 @@ mariadb development
 You can build the application using this command:
 
 ```
-cmake . -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX:PATH=$HOME/ROOT -DCMAKE_INSTALL_LIBDIR=lib -B../libMantids-BuildWin32 -DCMAKE_C_COMPILER=/mingw64/bin/gcc.exe -DCMAKE_CXX_COMPILER=/mingw64/bin/g++.exe -G "MinGW Makefiles"
-cd ../libMantids-BuildWin32
+cmake . -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX:PATH=$HOME/ROOT -DCMAKE_INSTALL_LIBDIR=lib -B../libMantids-BuildWin64 -DCMAKE_C_COMPILER=/mingw64/bin/gcc.exe -DCMAKE_CXX_COMPILER=/mingw64/bin/g++.exe -G "MinGW Makefiles"
+cd ../libMantids-BuildWin64
 mingw32-make.exe -j12 install
 ```
 
 and if you are using a recent MSYS that does not comes with boost::regex, you can do as follow:
 
 ```
-cmake . -DUSE_STD_REGEX=ON -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX:PATH=$HOME/ROOT -DCMAKE_INSTALL_LIBDIR=lib -B../libMantids-BuildWin32 -DCMAKE_C_COMPILER=/mingw64/bin/gcc.exe -DCMAKE_CXX_COMPILER=/mingw64/bin/g++.exe -G "MinGW Makefiles"
-cd ../libMantids-BuildWin32
+cmake . -DUSE_STD_REGEX=ON -DBUILD_SHARED_LIBS=ON -DCMAKE_INSTALL_PREFIX:PATH=$HOME/ROOT -DCMAKE_INSTALL_LIBDIR=lib -B../libMantids-BuildWin64 -DCMAKE_C_COMPILER=/mingw64/bin/gcc.exe -DCMAKE_CXX_COMPILER=/mingw64/bin/g++.exe -G "MinGW Makefiles"
+cd ../libMantids-BuildWin64
 mingw32-make.exe -j12 install
 ```
 

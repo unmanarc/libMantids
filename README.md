@@ -101,10 +101,10 @@ This library was tested so far in:
 * MariaDB devel libs
 * PostgreSQL devel libs
 
-### Win32 Pre-requisites:
+### Windows 64-bit Pre-requisites:
 
 * Using MSYS MinGW 64bit (recommended)
-* Fedora MinGW (x86_64 or i686) compiler and required libs (deprecated)
+* Fedora MinGW64 (x86_64) compiler and required libraries
 
 ***
 ## Building libMantids
@@ -125,9 +125,9 @@ Building instructions
 
 [Building Debian and Ubuntu packages](INSTALL.Ubuntu.md#building-debian-packages)
 
-### Instructions (Win32 - Host: Fedora):
+### Instructions (Windows 64-bit):
 
-[Building Windows 32-bit RPMs on Fedora](INSTALL.Win32.md#fedora-cross-compile-windows-32-bit-rpms)
+[Building Windows 64-bit RPMs on Fedora](INSTALL.Win64.md#fedora-cross-compile-windows-64-bit-rpms)
 
-[Building Instructions for Win32/64 via MSYS](INSTALL.Win32.md)
+[Building Instructions for Windows 64-bit via MSYS](INSTALL.Win64.md)
 
