@@ -93,13 +93,11 @@ rm -rf $RPM_BUILD_ROOT
 %install
 rm -rf $RPM_BUILD_ROOT
 %if 0%{?fedora} >= 33
-ln -s . %{_host}
-%endif
+# Fedora configures and builds in the source directory, not the macro's build directory.
+DESTDIR="%{buildroot}" %{cmake} --install .
+%else
 %if 0%{?rhel} >= 9
 ln -s . %{_host}
-ln -s . redhat-linux-build
-%endif
-%if 0%{?fedora} == 35
 ln -s . redhat-linux-build
 %endif
 %if "%{_host}" == "powerpc64le-redhat-linux-gnu"
@@ -112,6 +110,7 @@ ln -s . s390x-redhat-linux-gnu
 %cmake3_install
 %else
 %cmake_install
+%endif
 %endif
 %files
 %doc
