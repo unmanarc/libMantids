@@ -61,3 +61,15 @@ ltmain.sh
 
 # Autosave Files
 *.autosave
+
+# Debian packaging output
+build-deb/
+debian/.debhelper/
+debian/debhelper-build-stamp
+debian/files
+debian/tmp/
+debian/*.debhelper
+debian/*.substvars
+debian/libmantids2/
+debian/libmantids-dev/
+debian/libmantids2-dbgsym/

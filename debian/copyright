@@ -1,0 +1,27 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: libMantids
+Upstream-Contact: Aaron G. Mizrachi P. <aaron@unmanarc.com>
+Source: https://github.com/unmanarc/libMantids
+
+Files: *
+Copyright: Aaron G. Mizrachi P. <aaron@unmanarc.com>
+License: LGPL-3
+
+Files: Network/mdz_net_interfaces/tap-windows.h
+Copyright: 2002-2014 OpenVPN Technologies, Inc.
+License: GPL-2
+Comment: This header is used by the Windows interface implementation and is
+ also installed with the development headers on Linux.
+
+License: LGPL-3
+ This library is distributed under the GNU Lesser General Public License,
+ version 3. See LICENSE for the complete license text.
+ .
+ On Debian systems, the complete text of this license can be found in
+ /usr/share/common-licenses/LGPL-3 and /usr/share/common-licenses/GPL-3.
+
+License: GPL-2
+ This file is distributed under the GNU General Public License, version 2.
+ .
+ On Debian systems, the complete text of this license can be found in
+ /usr/share/common-licenses/GPL-2.

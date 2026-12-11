@@ -1,0 +1,6 @@
+libmantids (2.8.37-1) unstable; urgency=medium
+
+  * Add Debian and Ubuntu packaging for the C++11 libraries.
+  * Include database backends and multiarch development files.
+
+ -- Aaron G. Mizrachi P. <aaron@unmanarc.com>  Fri, 11 Dec 2026 12:00:00 +0000
