@@ -495,7 +495,10 @@ std::list<std::string> Socket_TLS::getTLSErrorsAndClear()
 
 string Socket_TLS::getTLSPeerCN()
 {
-    if (!sslh) return "";
+    if (!sslh)
+    {
+        return "";
+    }
 
     if (!getIsUsingPSK())
     {
@@ -505,9 +508,12 @@ string Socket_TLS::getTLSPeerCN()
         X509 * cert = SSL_get_peer_certificate(sslh);
         if(cert)
         {
-            X509_NAME * certName = X509_get_subject_name(cert);
+            // Preserve the subject-name constness supplied by each OpenSSL version.
+            auto *certName = X509_get_subject_name(cert);
             if (certName)
+            {
                 X509_NAME_get_text_by_NID(certName,NID_commonName,certCNText,511);
+            }
             X509_free(cert);
         }
         return std::string(certCNText);
@@ -516,9 +522,13 @@ string Socket_TLS::getTLSPeerCN()
     {
         // the remote host is the server... no configured id.
         if (!bIsServer)
+        {
             return "server";
+        }
         else
+        {
             return keys.getPSKServerWallet()->connectedClientID;
+        }
     }
 }
 
