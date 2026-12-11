@@ -1,8 +1,9 @@
 %{?mingw_package_header}
 
 %global upstream_name libMantids
-%global mingw_build_win32 1
-%global mingw_build_win64 0
+# Build only the 64-bit Windows target with Fedora's MinGW toolchain.
+%global mingw_build_win32 0
+%global mingw_build_win64 1
 %global mingw_build_ucrt64 0
 
 Name:           mingw-libMantids
@@ -12,31 +13,31 @@ Summary:        MinGW Windows C++11 network and services toolkit
 # Network/mdz_net_interfaces uses GPL-2.0-only code on Windows.
 License:        LGPL-3.0-only AND GPL-2.0-only
 URL:            https://github.com/unmanarc/libMantids
-# Create this archive from the intended source revision; see INSTALL.Win32.md.
+# Create this archive from the intended source revision; see INSTALL.Win64.md.
 Source0:        %{upstream_name}-%{version}.tar.gz
 BuildArch:      noarch
 
 BuildRequires:  cmake >= 3.10
 BuildRequires:  make
-BuildRequires:  mingw32-filesystem >= 95
-BuildRequires:  mingw32-gcc-c++
-BuildRequires:  mingw32-boost
-BuildRequires:  mingw32-jsoncpp
-BuildRequires:  mingw32-openssl
-BuildRequires:  mingw32-pkg-config
-BuildRequires:  mingw32-postgresql
-BuildRequires:  mingw32-sqlite
+BuildRequires:  mingw64-filesystem >= 95
+BuildRequires:  mingw64-gcc-c++
+BuildRequires:  mingw64-boost
+BuildRequires:  mingw64-jsoncpp
+BuildRequires:  mingw64-openssl
+BuildRequires:  mingw64-pkg-config
+BuildRequires:  mingw64-postgresql
+BuildRequires:  mingw64-sqlite
 
 %description
 libMantids provides networking, HTTP, authentication, database and service libraries.
-This source package builds Windows libraries with Fedora's MinGW toolchain.
+This source package builds Windows 64-bit libraries with Fedora's MinGW64 toolchain.
 
-%package -n mingw32-libMantids
-Summary:        Windows 32-bit libraries and development files for libMantids
+%package -n mingw64-libMantids
+Summary:        Windows 64-bit libraries and development files for libMantids
 
-%description -n mingw32-libMantids
+%description -n mingw64-libMantids
 DLLs, import libraries, headers and pkg-config metadata for cross-compiling
-Windows 32-bit applications on Fedora. Includes PostgreSQL and SQLite3 backends.
+Windows 64-bit applications on Fedora. Includes PostgreSQL and SQLite3 backends.
 
 %{?mingw_debug_package}
 
@@ -58,14 +59,14 @@ Windows 32-bit applications on Fedora. Includes PostgreSQL and SQLite3 backends.
 %install
 %mingw_make install DESTDIR=%{buildroot}
 
-%files -n mingw32-libMantids
+%files -n mingw64-libMantids
 %license LICENSE
 %doc README.md AUTHORS
-%{mingw32_bindir}/libmdz_*.dll
-%{mingw32_includedir}/mdz_*/
-%{mingw32_libdir}/libmdz_*.dll.a
-%{mingw32_datadir}/pkgconfig/mdz_*.pc
+%{mingw64_bindir}/libmdz_*.dll
+%{mingw64_includedir}/mdz_*/
+%{mingw64_libdir}/libmdz_*.dll.a
+%{mingw64_datadir}/pkgconfig/mdz_*.pc
 
 %changelog
 * Fri Dec 11 2026 Aaron G. Mizrachi P. <aaron@unmanarc.com> - 2.8.37-1
-- Add Fedora MinGW packaging for Windows 32-bit libraries.
+- Add Fedora MinGW64 packaging for Windows 64-bit libraries.
