@@ -60,26 +60,5 @@ if (LIBMANTIDS_BUILD_DATABASE_TESTS)
 endif()
 #############################################################################################################################
 
-#############################################################################################################################
-# Update version in spec.:
-
-# File where %define version is located
-set(SPEC_FILE "${CMAKE_SOURCE_DIR}/rpm/build.spec")
-
-# Create a temporary file
-file(WRITE ${CMAKE_BINARY_DIR}/temp_build_spec.txt "")
-
-# Read the original file line by line
-file(STRINGS ${SPEC_FILE} SPEC_LINES)
-
-foreach(LINE ${SPEC_LINES})
-    # Find the line containing %define version and replace it with SVERSION value
-    if("${LINE}" MATCHES "^%define version .*$")
-        file(APPEND ${CMAKE_BINARY_DIR}/temp_build_spec.txt "%define version ${SVERSION}\n")
-    else()
-        file(APPEND ${CMAKE_BINARY_DIR}/temp_build_spec.txt "${LINE}\n")
-    endif()
-endforeach()
-
-# Replace the original file with the temporary one
-file(RENAME ${CMAKE_BINARY_DIR}/temp_build_spec.txt ${SPEC_FILE})
+# Packaging versions are maintained in rpm/build.spec and debian/changelog.
+# Configuration must leave the source tree unchanged for distribution builds.
