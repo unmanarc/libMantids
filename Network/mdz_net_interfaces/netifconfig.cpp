@@ -16,7 +16,8 @@
 #include <netinet/if_ether.h> /* includes net/ethernet.h */
 #else
 #include "tap-windows.h"
-#include <Shlobj.h>
+// MinGW headers use lowercase filenames on case-sensitive Fedora hosts.
+#include <shlobj.h>
 #include <mdz_hlp_functions/appexec.h>
 #include <mdz_mem_vars/w32compat.h>
 #endif
