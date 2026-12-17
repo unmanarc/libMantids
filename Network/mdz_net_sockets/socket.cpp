@@ -253,7 +253,7 @@ Socket &Socket::operator=(Socket)
 bool Socket::win32Init()
 {
     socketSystemInitialization();
-    return true;
+    return socketInitialized;
 }
 #endif
 
@@ -460,8 +460,7 @@ void Socket::socketSystemInitialization()
         wsaerr = WSAStartup(wVersionRequested, &wsaData);
         if (wsaerr != 0)
         {
-            // dll not found.
-            badSocket = true;
+            // Leave initialization false when the Winsock DLL is unavailable.
             return;
         }
 
@@ -469,7 +468,6 @@ void Socket::socketSystemInitialization()
         {
             // not supported.
             WSACleanup();
-            badSocket = true;
             return;
         }
 #endif

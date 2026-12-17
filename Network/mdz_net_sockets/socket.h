@@ -40,6 +40,7 @@ public:
     Socket& operator=(Socket);
 
 #ifdef _WIN32
+    /** @brief Initialize Winsock and return its actual initialization status. */
     static bool win32Init();
 #endif
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
