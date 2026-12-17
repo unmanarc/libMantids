@@ -9,6 +9,8 @@
 #include <linux/if_ether.h>
 #else
 #include <vector>
+// Winsock must precede windows.h and its transitive dependencies.
+#include <winsock2.h>
 #include <windows.h>
 #include "netheaders-windows.h"
 #include <mdz_hlp_functions/appexec.h>

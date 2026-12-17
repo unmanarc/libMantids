@@ -1,8 +1,7 @@
 #include "logbase.h"
 
 #ifdef _WIN32
-#include <ws2tcpip.h>
-#include <shlobj.h>
+#include <windows.h>
 #else
 #include <syslog.h>
 #endif
