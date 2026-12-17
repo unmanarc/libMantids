@@ -1,4 +1,6 @@
 #include <mdz_mem_vars/a_bin.h>
+#include <mdz_mem_vars/a_ptr.h>
+#include <mdz_mem_vars/a_stringlist.h>
 #include <mdz_mem_vars/a_datetime.h>
 #include <mdz_mem_vars/a_double.h>
 #include <mdz_mem_vars/a_int8.h>
@@ -351,6 +353,55 @@ void helpers()
     require(data[0]=='a' && data[length-1]=='z',"large forward overlapping move");
 }
 
+/** @brief Retain pointer text through copies and ownership transitions. */
+void ownedPointers()
+{
+    PTR original;
+    std::unique_ptr<Var> copy;
+    {
+        const std::string source = "retained text";
+        require(original.setOwnedValue(source), "retain pointer text");
+        copy.reset(original.copy());
+    }
+    original.setValue(original.getValue());
+    require(std::string(static_cast<char *>(original.getValue())) == "retained text", "same address retains ownership");
+    original.setValue(nullptr);
+    auto *retained = static_cast<PTR *>(copy.get());
+    require(std::string(static_cast<char *>(retained->getValue())) == "retained text", "copy retains ownership");
+    std::unique_ptr<Var> second(retained->copy());
+    retained->setOwnedValue("replacement");
+    require(std::string(static_cast<char *>(static_cast<PTR *>(second.get())->getValue())) == "retained text", "replacement leaves copy alive");
+    char borrowed[] = "borrowed";
+    retained->setValue(borrowed);
+    require(retained->getValue() == borrowed, "switch to borrowed address");
+    retained->setOwnedValue("");
+    require(retained->getValue() && *static_cast<char *>(retained->getValue()) == 0, "owned empty text is terminated");
+    retained->setOwnedValue(std::string("a\0b", 3));
+    require(std::string(static_cast<char *>(retained->getValue()), 3) == std::string("a\0b", 3), "owned embedded null bytes");
+    retained->setOwnedValue("ABC");
+    require(retained->fromString("FF") && reinterpret_cast<uintptr_t>(retained->getValue()) == 255, "parse borrowed address");
+    const std::string address = retained->toString();
+    require(retained->fromString(address) && reinterpret_cast<uintptr_t>(retained->getValue()) == 255, "pointer serialization round trip");
+    retained->setOwnedValue("old");
+    require(!retained->fromString("invalid") && !retained->getValue(), "invalid address clears ownership");
+    require(retained->fromString("") && !retained->getValue(), "empty address clears ownership");
+}
+
+/** @brief Round-trip CSV without losing commas, quotes, empty fields or null bytes. */
+void stringLists()
+{
+    const std::list<std::string> values = {"", "a,b", "a\"b", "line\nfeed", std::string("a\0b", 3)};
+    STRINGLIST source(values);
+    STRINGLIST result;
+    require(result.fromString(source.toString()) && result.getValue() == values, "CSV round trip");
+    require(result.fromString("") && result.getValue().empty(), "empty CSV is an empty list");
+    require(result.fromString("\"\"") && result.getValue() == std::list<std::string>({""}), "quoted empty element");
+    require(result.fromString("a,,") && result.getValue() == std::list<std::string>({"a", "", ""}), "trailing empty CSV fields");
+    const auto previous = result.getValue();
+    require(!result.fromString("\"unterminated") && result.getValue() == previous, "unterminated CSV preserves previous value");
+    require(!result.fromString("\"closed\"suffix") && result.getValue() == previous, "suffix after quoted field rejected");
+}
+
 /** @brief Check scalar type identity and repeated map pointer assignments. */
 void abstract()
 {
@@ -464,6 +515,8 @@ int main(int argc, char **argv)
         else if (group=="process") { MemoryTests::process(); }
         else if (group=="helpers") { MemoryTests::helpers(); }
         else if (group=="abstract") { MemoryTests::abstract(); }
+        else if (group=="ownedptr") { MemoryTests::ownedPointers(); }
+        else if (group=="csv") { MemoryTests::stringLists(); }
         else if (group=="model")
         {
             MemoryTests::checkModel(false);
