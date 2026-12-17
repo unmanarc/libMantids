@@ -50,6 +50,7 @@ Windows 64-bit applications on Fedora. Includes PostgreSQL and SQLite3 backends.
 %mingw_cmake \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DBUILD_SHARED_LIBS=ON \
+    -DBoost_USE_STATIC_LIBS=OFF \
     -DUSE_STD_REGEX=ON \
     -DLIBMANTIDS_BUILD_DB_MARIADB=OFF \
     -DLIBMANTIDS_BUILD_DB_POSTGRESQL=ON \

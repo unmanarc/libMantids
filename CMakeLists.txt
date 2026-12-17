@@ -35,6 +35,11 @@ project(${PROJECT_NAME} VERSION ${SVERSION} DESCRIPTION "Mini-Advanced Network T
 ##############################################################################################################################
 # Other CMake Global settings:
 include(GNUInstallDirs)
+
+# Shared MinGW builds need Boost DLL import libraries unless explicitly overridden.
+if (WIN32 AND BUILD_SHARED_LIBS AND NOT DEFINED Boost_USE_STATIC_LIBS)
+    set(Boost_USE_STATIC_LIBS OFF)
+endif()
 ##############################################################################################################################
 
 #############################################################################################################################
