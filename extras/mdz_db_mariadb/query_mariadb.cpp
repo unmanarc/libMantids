@@ -268,7 +268,11 @@ bool Query_MariaDB::step0()
             }break;
             case Memory::Abstract::Var::TYPE_STRINGLIST:
             {
-                ABSTRACT_PTR_AS(STRINGLIST,resultVars[col])->fromString( sBin->ptr );
+                if (!setStringListResult(resultVars[col], std::string(sBin->ptr, sBin->dataSize), col))
+                {
+                    delete sBin;
+                    return false;
+                }
             }break;
             case Memory::Abstract::Var::TYPE_DATETIME:
             {
@@ -288,7 +292,8 @@ bool Query_MariaDB::step0()
             }break;
             case Memory::Abstract::Var::TYPE_PTR:
             {
-                ABSTRACT_PTR_AS(PTR,resultVars[col])->setValue((void *)createDestroyableStringForResults(sBin->ptr)->c_str());
+                // Retain text independently of the statement and connection lifetime.
+                ABSTRACT_PTR_AS(PTR, resultVars[col])->setOwnedValue(std::string(sBin->ptr, sBin->dataSize));
             }break;
             default:
                 break;

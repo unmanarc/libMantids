@@ -130,7 +130,10 @@ bool Query_PostgreSQL::step0()
         }break;
         case Memory::Abstract::Var::TYPE_STRINGLIST:
         {
-            ABSTRACT_PTR_AS(STRINGLIST,outputVar)->fromString( PQgetvalue(result,i,columnpos) );
+            if (!setStringListResult(outputVar, std::string(PQgetvalue(result, i, columnpos), PQgetlength(result, i, columnpos)), columnpos))
+            {
+                return false;
+            }
         }break;
         case Memory::Abstract::Var::TYPE_DATETIME:
         {
@@ -150,8 +153,8 @@ bool Query_PostgreSQL::step0()
         }break;
         case Memory::Abstract::Var::TYPE_PTR:
         {
-            // This will reference the memory, but will disappear on the next step
-            ABSTRACT_PTR_AS(PTR,outputVar)->setValue( PQgetvalue(result,i,columnpos) );
+            // Retain text independently of the statement and connection lifetime.
+            ABSTRACT_PTR_AS(PTR, outputVar)->setOwnedValue(std::string(PQgetvalue(result, i, columnpos), PQgetlength(result, i, columnpos)));
         } break;
         case Memory::Abstract::Var::TYPE_NULL:
             // Don't copy the value (not needed).

@@ -293,7 +293,10 @@ bool Query_SQLite3::step0()
                 break;
                 case Memory::Abstract::Var::TYPE_STRINGLIST:
                 {
-                    ABSTRACT_PTR_AS(STRINGLIST, outputVar)->fromString((char *) sqlite3_column_text(stmt, columnpos));
+                    if (!setStringListResult(outputVar, std::string(reinterpret_cast<const char *>(sqlite3_column_text(stmt, columnpos)), sqlite3_column_bytes(stmt, columnpos)), columnpos))
+                    {
+                        return false;
+                    }
                 }
                 break;
                 case Memory::Abstract::Var::TYPE_DATETIME:
@@ -318,8 +321,8 @@ bool Query_SQLite3::step0()
                 break;
                 case Memory::Abstract::Var::TYPE_PTR:
                 {
-                    // This will reference the memory, but will disappear on the next step
-                    ABSTRACT_PTR_AS(PTR, outputVar)->setValue((char *) sqlite3_column_text(stmt, columnpos));
+                    // Retain text independently of the statement and connection lifetime.
+                    ABSTRACT_PTR_AS(PTR, outputVar)->setOwnedValue(std::string(reinterpret_cast<const char *>(sqlite3_column_text(stmt, columnpos)), sqlite3_column_bytes(stmt, columnpos)));
                 }
                 break;
                 case Memory::Abstract::Var::TYPE_NULL:
