@@ -44,3 +44,6 @@ endif()
 
 include_directories("${mdz_mem_vars_SOURCE_DIR}/../")
 target_link_libraries(${LIB_NAME} mdz_mem_vars)
+
+# Concrete result values use the memory library's shared mutex headers.
+target_include_directories(${LIB_NAME} PRIVATE "${mdz_thr_mutex_SOURCE_DIR}/..")

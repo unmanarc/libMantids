@@ -58,6 +58,18 @@ public:
     }
 };
 
+/** @brief Expose the common NULL reset for every supported output type. */
+class NullQuery : public TestQuery
+{
+public:
+    /** @brief Mark every bound output as SQL NULL without touching its storage. */
+    bool step0() override
+    {
+        isNull.assign(resultVars.size(), true);
+        return true;
+    }
+};
+
 /** @brief Provide a connector that can simulate a failed query factory. */
 class TestConnector : public SQLConnector
 {
@@ -125,6 +137,29 @@ void storage()
     require(!query.getIsNull(0),"non-null column");
     require(query.getIsNull(std::numeric_limits<size_t>::max()),"null index must not overflow");
     query.cleanup();
+    const std::vector<std::pair<Var::Type, std::string>> values = {
+        {Var::TYPE_BOOL, "true"}, {Var::TYPE_INT8, "7"}, {Var::TYPE_INT16, "7"},
+        {Var::TYPE_INT32, "7"}, {Var::TYPE_INT64, "7"}, {Var::TYPE_UINT8, "7"},
+        {Var::TYPE_UINT16, "7"}, {Var::TYPE_UINT32, "7"}, {Var::TYPE_UINT64, "7"},
+        {Var::TYPE_DOUBLE, "1.25"}, {Var::TYPE_DATETIME, "2026-12-16T00:00:00Z"},
+        {Var::TYPE_BIN, "bytes"}, {Var::TYPE_STRING, "text"}, {Var::TYPE_STRINGLIST, "a,b"},
+        {Var::TYPE_IPV4, "192.0.2.1"}, {Var::TYPE_IPV6, "2001:db8::1"},
+        {Var::TYPE_MACADDR, "00:11:22:33:44:55"}, {Var::TYPE_PTR, "FF"}, {Var::TYPE_NULL, ""}
+    };
+    for (const auto &entry : values)
+    {
+        std::unique_ptr<Var> value(Var::makeAbstract(entry.first, entry.second));
+        std::unique_ptr<Var> empty(Var::makeAbstract(entry.first));
+        NullQuery nulls;
+        require(nulls.bindResultVars({value.get()}) && nulls.step(), "NULL output fetch");
+        require(nulls.getIsNull(0), "NULL output metadata");
+        require(value->toString() == empty->toString(), "NULL output clears type " + std::to_string(entry.first));
+        require(nulls.step() && value->toString() == empty->toString(), "consecutive NULL output");
+    }
+    VARCHAR bounded(12);
+    bounded.setValue("stale");
+    NullQuery nulls;
+    require(nulls.bindResultVars({&bounded}) && nulls.step() && bounded.toString().empty(), "NULL varchar clears storage");
 }
 
 /** @brief Check exact parameter names and SQL regions without placeholders. */
@@ -164,6 +199,11 @@ void locks()
 /** @brief Keep the connection alive until queries finish and release their locks. */
 void shutdown(SQLConnector *connector)
 {
+    PTR retained;
+    {
+        auto result = connector->qSelect("SELECT 'retained after disconnect'", {}, {&retained});
+        require(result->getResultsOK() && result->query->step(), "pointer before connector shutdown");
+    }
     auto query = connector->qSelect("SELECT 1",{},{});
     require(query->getResultsOK(),"query before connector shutdown");
     std::promise<void> started;
@@ -177,6 +217,7 @@ void shutdown(SQLConnector *connector)
     require(query->query->step(),"query remains readable during connector shutdown");
     query.reset();
     closed.get();
+    require(std::string(static_cast<char *>(retained.getValue())) == "retained after disconnect", "pointer survives connector destruction");
 }
 
 /** @brief Check numeric widths and the actual filled length of VARCHAR inputs. */
@@ -319,6 +360,62 @@ void dialectQuoting(SQLConnector &connector, bool postgres)
     }
 }
 
+/** @brief Check NULL row transitions, owned pointer lifetime and malformed CSV. */
+void resultStorage(SQLConnector &connector)
+{
+    for (const auto type : {Var::TYPE_INT32, Var::TYPE_STRING, Var::TYPE_PTR, Var::TYPE_STRINGLIST})
+    {
+        std::unique_ptr<Var> value(Var::makeAbstract(type, type == Var::TYPE_INT32 ? "99" : "stale"));
+        std::unique_ptr<Var> empty(Var::makeAbstract(type));
+        auto result = connector.qSelect(
+            "SELECT NULL AS value,1 AS position UNION ALL SELECT '7',2 UNION ALL SELECT NULL,3 "
+            "UNION ALL SELECT NULL,4 UNION ALL SELECT '7',5 UNION ALL SELECT NULL,6 ORDER BY position", {}, {value.get()});
+        require(result->getResultsOK(), "prepare NULL row transitions");
+        for (int row = 1; row <= 6; ++row)
+        {
+            require(result->query->step(), "fetch NULL row transition");
+            const bool isNull = row != 2 && row != 5;
+            require(result->query->getIsNull(0) == isNull, "NULL row transition metadata");
+            if (isNull)
+            {
+                require(value->toString() == empty->toString(), "NULL row clears previous storage");
+            }
+            else if (type == Var::TYPE_PTR)
+            {
+                require(std::string(static_cast<char *>(static_cast<PTR *>(value.get())->getValue())) == "7", "owned pointer row text");
+            }
+            else
+            {
+                require(value->toString() == "7", "non-null row storage");
+            }
+        }
+    }
+    PTR pointer;
+    std::unique_ptr<Var> copied;
+    {
+        auto result = connector.qSelect("SELECT 'retained text'", {}, {&pointer});
+        require(result->getResultsOK() && result->query->step(), "fetch owned pointer text");
+        copied.reset(pointer.copy());
+    }
+    require(std::string(static_cast<char *>(pointer.getValue())) == "retained text", "pointer survives query destruction");
+    pointer.setValue(nullptr);
+    require(std::string(static_cast<char *>(static_cast<PTR *>(copied.get())->getValue())) == "retained text", "pointer copy survives owner reset");
+    STRINGLIST list({"stale"});
+    {
+        auto result = connector.qSelect("SELECT 'a,b' AS value,1 AS position UNION ALL SELECT :malformed,2 ORDER BY position", {{":malformed", new STRING("\"unterminated")}}, {&list});
+        require(result->getResultsOK() && result->query->step(), "valid CSV row");
+        require(list.getValue() == std::list<std::string>({"a", "b"}), "valid CSV contents");
+        require(!result->query->step() && list.getValue().empty(), "malformed CSV clears stale list");
+        require(result->query->getLastSQLError().find("column 0") != std::string::npos, "malformed CSV column diagnostic");
+        require(!result->query->step() && list.getValue().empty(), "malformed CSV terminates iteration");
+    }
+    {
+        auto result = connector.qSelect("SELECT :csv", {{":csv", new STRING("\"a,b\",\"a\"\"b\",\"\"")} }, {&list});
+        require(result->getResultsOK() && result->query->step(), "quoted CSV result");
+        require(list.getValue() == std::list<std::string>({"a,b", "a\"b", ""}), "quoted CSV contents");
+    }
+}
+
 /** @brief Verify shared SQL behavior using a private table in the test database. */
 void rows(SQLConnector &connector, bool sqlite, bool postgres)
 {
@@ -435,6 +532,7 @@ void rows(SQLConnector &connector, bool sqlite, bool postgres)
         require(result->getResultsOK() && result->query->getAffectedRows()==1,"delete affected rows");
     }
     types(connector,sqlite);
+    resultStorage(connector);
     command(connector,"DROP TABLE mantids_database_regressions");
 }
 

@@ -163,6 +163,7 @@ public:
 
     /**
      * @brief qSelect Fast Prepared Query for row-returning statements. (select)
+     * @details PTR text outputs retain owned storage after the query is destroyed.
      * @param preparedQuery Prepared SQL Query String.
      * @param inputVars Input Vars for the prepared query. (abstract elements will be deleted when QueryInstance is destroyed)
      * @param resultVars Caller-owned output variables for the step iteration.

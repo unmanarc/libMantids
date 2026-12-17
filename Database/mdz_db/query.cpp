@@ -1,5 +1,6 @@
 #include "query.h"
 #include "sqlconnector.h"
+#include <mdz_mem_vars/a_allvars.h>
 #include <stdexcept>
 #include <locale>
 
@@ -12,6 +13,81 @@ static bool isIdentifierCharacter(char value)
 {
     return std::isalnum(value,std::locale::classic()) || value=='_' || value=='$';
 }
+
+/** @brief Clear a NULL result's storage without changing its null flag. @param var Bound result variable. */
+static void clearNullResultValue(Mantids::Memory::Abstract::Var *var)
+{
+    using namespace Mantids::Memory::Abstract;
+    switch (var->getVarType())
+    {
+    case Var::TYPE_BOOL:
+        ABSTRACT_PTR_AS(BOOL, var)->setValue(false);
+        break;
+    case Var::TYPE_INT8:
+        ABSTRACT_PTR_AS(INT8, var)->setValue(0);
+        break;
+    case Var::TYPE_INT16:
+        ABSTRACT_PTR_AS(INT16, var)->setValue(0);
+        break;
+    case Var::TYPE_INT32:
+        ABSTRACT_PTR_AS(INT32, var)->setValue(0);
+        break;
+    case Var::TYPE_INT64:
+        ABSTRACT_PTR_AS(INT64, var)->setValue(0);
+        break;
+    case Var::TYPE_UINT8:
+        ABSTRACT_PTR_AS(UINT8, var)->setValue(0);
+        break;
+    case Var::TYPE_UINT16:
+        ABSTRACT_PTR_AS(UINT16, var)->setValue(0);
+        break;
+    case Var::TYPE_UINT32:
+        ABSTRACT_PTR_AS(UINT32, var)->setValue(0);
+        break;
+    case Var::TYPE_UINT64:
+        ABSTRACT_PTR_AS(UINT64, var)->setValue(0);
+        break;
+    case Var::TYPE_DOUBLE:
+        ABSTRACT_PTR_AS(DOUBLE, var)->setValue(0.0);
+        break;
+    case Var::TYPE_STRING:
+        ABSTRACT_PTR_AS(STRING, var)->setValue("");
+        break;
+    case Var::TYPE_VARCHAR:
+        ABSTRACT_PTR_AS(VARCHAR, var)->setValue("");
+        break;
+    case Var::TYPE_DATETIME:
+        ABSTRACT_PTR_AS(DATETIME, var)->setValue(0);
+        break;
+    case Var::TYPE_PTR:
+        ABSTRACT_PTR_AS(PTR, var)->setValue(nullptr);
+        break;
+    case Var::TYPE_STRINGLIST:
+        ABSTRACT_PTR_AS(STRINGLIST, var)->setValue({});
+        break;
+    case Var::TYPE_BIN:
+    {
+        BINARY::sBinContainer empty;
+        ABSTRACT_PTR_AS(BINARY, var)->setValue(&empty);
+        break;
+    }
+    case Var::TYPE_IPV4:
+        ABSTRACT_PTR_AS(IPV4, var)->setValue(in_addr{}, 32);
+        break;
+    case Var::TYPE_IPV6:
+        ABSTRACT_PTR_AS(IPV6, var)->setValue(in6_addr{});
+        break;
+    case Var::TYPE_MACADDR:
+    {
+        const unsigned char empty[ETH_ALEN]{};
+        ABSTRACT_PTR_AS(MACADDR, var)->setValue(empty);
+        break;
+    }
+    case Var::TYPE_NULL:
+        break;
+    }
+}
+
 }
 
 Query::Query()
@@ -148,9 +224,39 @@ bool Query::exec(const ExecType &execType)
 
 bool Query::step()
 {
+    if (resultParsingFailed)
+    {
+        return false;
+    }
     clearDestroyableStringsForResults();
     isNull.clear();
-    return step0();
+    if (!step0())
+    {
+        return false;
+    }
+    // Drivers only flag SQL NULL; discard values inherited from a previous row.
+    for (size_t column = 0; column < resultVars.size(); ++column)
+    {
+        if (getIsNull(column))
+        {
+            DatabaseInternals::clearNullResultValue(resultVars[column]);
+        }
+    }
+    return true;
+}
+
+bool Query::setStringListResult(Memory::Abstract::Var *var, const std::string &value, size_t column)
+{
+    auto *list = ABSTRACT_PTR_AS(STRINGLIST, var);
+    if (list->fromString(value))
+    {
+        return true;
+    }
+    // Invalid CSV must not expose the previous row as the current result.
+    list->setValue({});
+    lastSQLError = "Malformed STRINGLIST result at column " + std::to_string(column);
+    resultParsingFailed = true;
+    return false;
 }
 
 bool Query::getIsNull(const size_t &column)

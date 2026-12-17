@@ -45,6 +45,12 @@ public:
     bool exec(const ExecType & execType);
 
     // GET ROW FROM SELECT Results:
+    /**
+     * @brief Fetch a row, clearing NULL outputs to empty, zero or null storage.
+     * @details Column NULL flags remain available through getIsNull(). PTR text owns
+     * its storage after query destruction. Malformed CSV clears STRINGLIST outputs
+     * and returns false with a diagnostic in getLastSQLError().
+     */
     bool step();
 
     /** @brief Return the current row's null flag, or true for an unavailable column. */
@@ -73,6 +79,15 @@ protected:
 
     virtual bool postBindInputVars() { return true; }
     virtual bool postBindResultVars() { return true; }
+
+    /**
+     * @brief Parse CSV output, clearing stale data and reporting malformed input.
+     * @param var Bound STRINGLIST variable.
+     * @param value Column text, including any embedded null bytes.
+     * @param column Zero-based column index for diagnostics.
+     * @return True on successful parsing.
+     */
+    bool setStringListResult(Memory::Abstract::Var *var, const std::string &value, size_t column);
 
     /** @brief Replace the first complete named parameter outside SQL quotes and comments. */
     bool replaceFirstKey(std::string &sqlQuery, std::list<std::string> &keysIn, std::vector<std::string> &keysOutByPos, const std::string replaceBy);
@@ -108,6 +123,9 @@ protected:
     std::timed_mutex * mtDatabaseLock;
 
 private:
+    // A malformed result terminates iteration consistently across database drivers.
+    bool resultParsingFailed = false;
+
     // Memory cleaning:
     std::list<std::string *> destroyableStringsForInput, destroyableStringsForResults;
 

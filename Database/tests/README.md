@@ -3,7 +3,8 @@
 The tests use C++11 and cover query ownership, lock timeouts, parameter translation,
 row iteration, null metadata, empty values, binary data, numeric widths, insert identifiers,
 reconnections, connector shutdown, transactions, savepoints, UTF-8 text, large binary
-values and SQL errors. Dialect cases include PostgreSQL escape strings and MariaDB
+values, clearing NULL output storage, owned PTR result lifetimes, CSV parsing failures
+and SQL errors. Dialect cases include PostgreSQL escape strings and MariaDB
 quoted identifiers ending in a backslash.
 SQLite runs in memory. PostgreSQL and MariaDB tests require disposable databases named
 `mantids_tests` on localhost. They create and drop tables prefixed with
