@@ -139,8 +139,11 @@ bool NetIfConfig::apply()
                                                                Mantids::Memory::Abstract::IPV4::_toString(address),
                                                                Mantids::Memory::Abstract::IPV4::_toString(netmask)
                                                               }));
-        if (i.error==0)
+        // Process creation and the netsh command must both succeed.
+        if (i.error == APPEXEC_NOERR && i.result == 0)
+        {
             changeIPv4Addr = false;
+        }
         else
         {
             lastError = "NETSH error changing IPv4 Address";
@@ -157,8 +160,11 @@ bool NetIfConfig::apply()
                                                                std::to_string(adapterIndex),
                                                                std::string("mtu="+std::to_string(MTU))
                                                               }));
-        if (i.error==0)
+        // Process creation and the netsh command must both succeed.
+        if (i.error == APPEXEC_NOERR && i.result == 0)
+        {
             changeMTU = false;
+        }
         else
         {
             lastError = "NETSH error changing MTU Value";
