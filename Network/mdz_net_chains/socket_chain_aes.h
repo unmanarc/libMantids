@@ -3,6 +3,7 @@
 
 #include <mdz_net_sockets/socket_streambase.h>
 #include "socket_chain_protocolbase.h"
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <string.h>
 #include <random>
@@ -62,10 +63,11 @@ private:
         }
         ~sHandShakeHeader()
         {
-            ZeroBArray(reserved);
-            ZeroBArray(phase2Key);
-            ZeroBArray(IVSeed);
-            ZeroBArray(magicBytes);
+            // OpenSSL prevents these secret wipes from being optimized away.
+            OPENSSL_cleanse(reserved, sizeof(reserved));
+            OPENSSL_cleanse(phase2Key, sizeof(phase2Key));
+            OPENSSL_cleanse(IVSeed, sizeof(IVSeed));
+            OPENSSL_cleanse(magicBytes, sizeof(magicBytes));
         }
 
         // TOT: 112 bytes initial header.
@@ -84,13 +86,15 @@ private:
         ~sSideParams()
         {
             cleanAESBlock();
-            ZeroBArray(handShakeIV);
+            OPENSSL_cleanse(handShakeIV, sizeof(handShakeIV));
+            OPENSSL_cleanse(currentIV, sizeof(currentIV));
         }
+        /** @brief Securely erase the allocated byte count before adopting a replacement. */
         void cleanAESBlock( char * nAesBlock = nullptr , size_t nAesBlock_curSize = 0 )
         {
             if (aesBlock != nullptr)
             {
-                memset(aesBlock,0,sizeof(aesBlock_curSize));
+                OPENSSL_cleanse(aesBlock, aesBlock_curSize);
                 delete [] aesBlock;
             }
             aesBlock_curSize = nAesBlock_curSize;
