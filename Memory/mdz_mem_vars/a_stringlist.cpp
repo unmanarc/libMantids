@@ -1,4 +1,5 @@
 #include "a_stringlist.h"
+#include <utility>
 #include <mdz_thr_mutex/lock_shared.h>
 
 using namespace Mantids::Memory::Abstract;
@@ -30,42 +31,114 @@ bool STRINGLIST::setValue(const std::list<std::string> &value)
 
 std::string STRINGLIST::toString()
 {
-    std::list<std::string> xvalue = getValue();
-    // TODO:  use "" and escape seq CSV format.
-    std::string r;
-    bool first = true;
-    for (const std::string & element : xvalue)
-    {
-        r += (!first? "," : "") + element;
-        if (first) first = false;
-    }
-    return r;
-}
+    std::list<std::string> values = getValue();
+    std::string result;
+    bool isFirst = true;
 
-bool STRINGLIST::fromString(const std::string &value)
-{
-    // TODO:  use "" and escape seq CSV format.
-    std::list<std::string> strs;
-    std::string::size_type curpos = 0, pos = std::string::npos;
-    while (1)
+    for (const std::string &element : values)
     {
-        pos = value.find_first_of(',',curpos);
-        // Last word....
-        std::string svalue;
-        if (pos != std::string::npos)
+        // Quote empty fields so a single empty element remains distinct from an empty list.
+        bool needsQuotes = (element.empty() || element.find(',') != std::string::npos || element.find('"') != std::string::npos);
+
+        // If it's not the first element, add comma
+        if (!isFirst)
         {
-            svalue = value.substr(curpos, pos-curpos);
-            strs.push_back(svalue);
-            curpos=pos+1;
+            result += ",";
         }
         else
         {
-            svalue = value.substr(curpos, std::string::npos);
-            strs.push_back(svalue);
-            break;
+            isFirst = false;
+        }
+
+        // If quotes are needed...
+        if (needsQuotes)
+        {
+            // Encapsulate the field
+            result += '"';
+            // Escape double quotes if needed
+            for (char c : element)
+            {
+                if (c == '"')
+                {
+                    result += "\"\"";
+                }
+                else
+                {
+                    result += c;
+                }
+            }
+            // Close the encapsulation
+            result += '"';
+        }
+        else
+        { // If not, introduce the element.
+            result += element;
         }
     }
-    return setValue(strs);
+
+    return result;
+}
+
+bool STRINGLIST::fromString(const std::string &inputStringList)
+{
+    // Parse into temporary storage so malformed input leaves the current list unchanged.
+    std::list<std::string> fields;
+    if (inputStringList.empty())
+    {
+        return setValue(fields);
+    }
+    size_t position = 0;
+    for (;;)
+    {
+        std::string field;
+        if (position < inputStringList.size() && inputStringList[position] == '"')
+        {
+            ++position;
+            bool closed = false;
+            while (position < inputStringList.size())
+            {
+                const char c = inputStringList[position++];
+                if (c != '"')
+                {
+                    field += c;
+                }
+                else if (position < inputStringList.size() && inputStringList[position] == '"')
+                {
+                    // A doubled quote represents a literal quote inside a quoted field.
+                    field += '"';
+                    ++position;
+                }
+                else
+                {
+                    closed = true;
+                    break;
+                }
+            }
+            if (!closed)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            while (position < inputStringList.size() && inputStringList[position] != ',')
+            {
+                field += inputStringList[position++];
+            }
+        }
+        fields.push_back(std::move(field));
+        if (position == inputStringList.size())
+        {
+            break;
+        }
+        // A closed quoted field must be followed by a comma or the end of input.
+        // Continue after a trailing comma to preserve its final empty field.
+        if (inputStringList[position++] != ',')
+        {
+            return false;
+        }
+    }
+    return setValue(fields);
 }
 
 Var *STRINGLIST::protectedCopy()

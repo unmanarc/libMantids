@@ -22,7 +22,9 @@ public:
 
     void * getDirectMemory() override { return &value; }
 
+    /** @brief Serialize CSV, quoting empty fields, commas and doubled quotes. */
     std::string toString() override;
+    /** @brief Parse CSV atomically; malformed quoted fields leave the list unchanged. */
     bool fromString(const std::string & value) override;
 protected:
     Var * protectedCopy() override;
